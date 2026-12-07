@@ -18,6 +18,7 @@
   --space-2: .75rem;
   --space-3: 1rem;
   --space-4: 1.5rem;
+  --project-company-gap: 1.75rem;
   --space-5: 2rem;
   --space-6: 3rem;
   --space-7: 4rem;
@@ -141,6 +142,10 @@ a:focus-visible {
 }
 hr { border: 0; border-top: var(--border) solid var(--line); margin: var(--space-6) 0 0; }
 hr + .link-heading { margin-top: var(--space-5); }
+#projects { margin-bottom: var(--space-2); scroll-margin-top: var(--space-4); }
+.project-company { margin: 0 auto var(--project-company-gap); padding-inline: var(--space-1); }
+.project-company p { margin: 0 0 var(--space-1); }
+.project-company small { display: block; font-size: var(--small); line-height: 1.6; color: var(--muted); }
 footer { margin-top: var(--space-6); color: var(--muted); font-size: var(--small); }
 footer a { display: inline-flex; align-items: center; min-height: var(--target); text-underline-offset: var(--corner); }
 footer a:hover { color: var(--accent); }
