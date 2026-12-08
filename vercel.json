@@ -1,0 +1,21 @@
+{
+  "headers": [
+    {
+      "source": "/l/(.*)",
+      "headers": [{ "key": "X-Robots-Tag", "value": "noindex, nofollow" }]
+    }
+  ],
+  "redirects": [
+    {
+      "source": "/l/create",
+      "destination": "https://littlelink-shortener.guilatrova.workers.dev/l/create",
+      "statusCode": 302
+    }
+  ],
+  "rewrites": [
+    {
+      "source": "/l/:slug",
+      "destination": "https://littlelink-shortener.guilatrova.workers.dev/l/:slug"
+    }
+  ]
+}
