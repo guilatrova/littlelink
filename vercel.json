@@ -1,0 +1,24 @@
+{
+  "routes": [
+    {
+      "src": "/l/create",
+      "status": 302,
+      "headers": {
+        "Location": "https://littlelink-shortener.guilatrova.workers.dev/l/create",
+        "X-Robots-Tag": "noindex, nofollow",
+        "Cache-Control": "no-store"
+      }
+    },
+    {
+      "src": "/l/(.*)",
+      "headers": {
+        "X-Robots-Tag": "noindex, nofollow"
+      },
+      "continue": true
+    },
+    {
+      "src": "/l/([^/]+)",
+      "dest": "https://littlelink-shortener.guilatrova.workers.dev/l/$1"
+    }
+  ]
+}

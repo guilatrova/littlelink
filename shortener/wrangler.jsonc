@@ -1,0 +1,11 @@
+{
+  "name": "littlelink-shortener",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "rules": [{ "type": "Text", "globs": ["**/*.css"], "fallthrough": true }],
+  "kv_namespaces": [
+    { "binding": "LINKS", "id": "effb6a31614749bcb9c4d468be8717d7" }
+  ]
+}
