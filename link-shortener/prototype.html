@@ -1,0 +1,987 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Short links</title>
+<link id="favicon" rel="icon" type="image/svg+xml" href="data:,">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600&family=Pixelify+Sans:wght@400;500&display=swap">
+<style>
+/* ---------- Shared base ---------- */
+:root {
+  color-scheme: dark;
+  --bg: #141714; --surface: #1c211c; --hover: #252e22; --text: #eeeee5; --muted: #adb5a7;
+  --accent: #c5ed95; --line: #394332; --dots: #252c23; --warn: #f2b8a0;
+  --sans: "DM Sans", system-ui, sans-serif;
+  --pixel: "Pixelify Sans", monospace;
+  --dur: 200ms; --ease: cubic-bezier(.3,.7,.2,1);
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; background: var(--bg); }
+body { margin: 0; background: var(--bg); color: var(--text); font: 400 1rem/1.5 var(--sans); -webkit-tap-highlight-color: transparent; }
+button, input { font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; border-radius: 0; letter-spacing: inherit; }
+input { outline: 0; min-width: 0; width: 100%; appearance: none; }
+input::placeholder { opacity: 1; }
+input::-webkit-search-cancel-button { display: none; }
+input::-webkit-outer-spin-button, input::-webkit-inner-spin-button { appearance: none; margin: 0; }
+button { cursor: pointer; touch-action: manipulation; }
+button:focus-visible { outline: 1.5px solid var(--accent); outline-offset: 3px; }
+ul { list-style: none; margin: 0; padding: 0; }
+svg { display: block; flex: none; }
+.vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.li { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+.px { width: 24px; height: 24px; fill: currentColor; shape-rendering: crispEdges; }
+
+/* Open and close, both ways */
+.fold { display: grid; grid-template-rows: 0fr; opacity: 0; visibility: hidden; transition: grid-template-rows var(--dur) var(--ease), opacity var(--dur), visibility 0s var(--dur); }
+.fold > div { min-height: 0; min-width: 0; overflow: hidden; }
+.fold.open { grid-template-rows: 1fr; opacity: 1; visibility: visible; transition-delay: 0s; }
+.fold.open.done > div { overflow: visible; }
+
+input { text-overflow: ellipsis; }
+
+#app { min-height: 100vh; min-height: 100dvh; }
+.opt { min-height: 100vh; min-height: 100dvh; position: relative; overflow-x: clip; }
+#list { position: relative; }
+.row { position: relative; min-width: 0; }
+.ic { width: 44px; height: 44px; display: grid; place-items: center; color: var(--muted); transition: color var(--dur), background var(--dur), transform 120ms; }
+@media (hover: hover) { .ic:hover { color: var(--text); } }
+.ic:active, .big:active, .txt:active { transform: scale(.95); }
+.swap { display: grid; }
+.swap > svg { grid-area: 1/1; transition: opacity var(--dur), transform var(--dur) var(--ease); }
+.swap > svg:last-child { opacity: 0; transform: scale(.5); }
+.did .swap > svg:first-child { opacity: 0; transform: scale(.5); }
+.did .swap > svg:last-child { opacity: 1; transform: none; color: var(--accent); }
+.txt { min-height: 44px; display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; transition: color var(--dur), background var(--dur), transform 120ms; }
+.host { flex: 0 1 auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dest { display: flex; min-width: 0; white-space: nowrap; overflow: hidden; }
+.dest .path { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; opacity: .68; }
+.dest .host { flex: none; max-width: 100%; }
+.nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.left { white-space: nowrap; }
+.saving .dest { animation: pulse 1.1s ease-in-out infinite alternate; }
+@keyframes pulse { to { opacity: .35; } }
+.freshbar { width: 100%; display: flex; align-items: center; gap: 12px; text-align: left; transition: background var(--dur), transform 120ms; }
+.freshbar:active { transform: scale(.985); }
+.freshbar .addr { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.freshbar .do { display: grid; justify-items: end; font-weight: 600; }
+.freshbar .do > span { grid-area: 1/1; display: flex; align-items: center; gap: 8px; transition: opacity var(--dur), transform var(--dur) var(--ease); }
+.freshbar .do > span:last-child { opacity: 0; transform: translateY(8px); }
+.freshbar.did .do > span:first-child { opacity: 0; transform: translateY(-8px); }
+.freshbar.did .do > span:last-child { opacity: 1; transform: none; }
+.msg { display: flex; flex-wrap: wrap; align-items: center; column-gap: 14px; min-height: 44px; font-size: .9375rem; line-height: 1.4; }
+.msg > span { min-width: 0; overflow-wrap: anywhere; }
+.msg.bad > span { color: var(--warn); }
+.msg b { font-weight: 600; color: var(--text); }
+.lnk { min-height: 44px; font-weight: 600; color: var(--accent); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 5px; transition: color var(--dur); }
+@media (hover: hover) { .lnk:hover { color: var(--text); } }
+.exp { position: relative; display: inline-flex; max-width: 100%; }
+.exp button { position: relative; min-height: 44px; white-space: nowrap; transition: color var(--dur); }
+.mark { position: absolute; left: 0; top: 0; transition: transform var(--dur) var(--ease), width var(--dur) var(--ease), opacity var(--dur); }
+.hours { display: inline-flex; align-items: center; gap: 10px; min-height: 52px; }
+.hours input { width: 84px; height: 44px; text-align: center; }
+.gone-line { display: flex; align-items: center; gap: 4px 14px; min-height: 52px; position: relative; }
+.gone-line .nm { min-width: 0; }
+.ef { grid-template-columns: minmax(0,1fr); }
+.ef-btns { display: flex; justify-content: flex-end; gap: 8px; }
+.none { min-height: 64px; display: flex; align-items: center; color: var(--muted); overflow-wrap: anywhere; }
+
+.pastew > * { grid-area: 1/1; justify-self: end; transition: opacity var(--dur), color var(--dur); }
+.pastew .hint { padding-right: 12px; font-size: .9375rem; white-space: nowrap; color: var(--accent); opacity: 0; pointer-events: none; }
+.pastew.hinted .hint { opacity: 1; }
+.pastew.hinted .txt { opacity: 0; pointer-events: none; }
+
+/* ---------- Page ---------- */
+.pixel {
+  --step: 6px;
+  --shape: polygon(var(--step) 0, calc(100% - var(--step)) 0, calc(100% - var(--step)) var(--step), 100% var(--step), 100% calc(100% - var(--step)), calc(100% - var(--step)) calc(100% - var(--step)), calc(100% - var(--step)) 100%, var(--step) 100%, var(--step) calc(100% - var(--step)), 0 calc(100% - var(--step)), 0 var(--step), var(--step) var(--step));
+  background: radial-gradient(var(--dots) 1px, transparent 1px) 0 0/24px 24px var(--bg);
+}
+.pixel .glow { position: absolute; inset: 0; pointer-events: none; background: radial-gradient(#6f8a55 1px, transparent 1px) 0 0/24px 24px; -webkit-mask: radial-gradient(190px at var(--mx,50%) var(--my,-300px), #000, transparent); mask: radial-gradient(190px at var(--mx,50%) var(--my,-300px), #000, transparent); }
+.pixel .wrap { position: relative; max-width: 688px; margin: auto; padding: 72px 24px 150px; }
+.pxb { position: relative; isolation: isolate; --fill: var(--surface); --edge: var(--line); }
+.pxb::before, .pxb::after { content: ""; position: absolute; clip-path: var(--shape); pointer-events: none; transition: background var(--dur); }
+.pxb::before { inset: 0; z-index: -2; background: var(--edge); }
+.pxb::after { inset: 1px; z-index: -1; background: var(--fill); }
+.pixel .src { display: flex; align-items: center; gap: 14px; height: 64px; padding: 0 8px 0 20px; }
+@media (hover: hover) { .pixel .src:hover { --fill: #20271f; } }
+.pixel .pxb:focus-within:has(input:focus) { --edge: var(--accent); }
+.pixel .src .kind { color: var(--muted); transition: color var(--dur); }
+.pixel .has-url .src .kind { color: var(--accent); }
+.pixel .src input { height: 100%; font-size: 1.0625rem; }
+.pixel input::placeholder { color: #8b9585; }
+.pixel .src .txt { padding: 0 14px; color: var(--accent); font-weight: 500; }
+@media (hover: hover) { .pixel .src .txt:hover { color: var(--text); } }
+.pastew { display: grid; align-items: center; flex: none; max-width: 120px; overflow: hidden; transition: max-width var(--dur) var(--ease), opacity var(--dur), visibility 0s; }
+.typed .pastew { max-width: 0; opacity: 0; visibility: hidden; transition-delay: 0s, 0s, var(--dur); }
+.pixel .chain { width: 66px; height: 45px; margin: 20px auto 16px; }
+.pixel .chain svg { width: 66px; height: 45px; shape-rendering: crispEdges; overflow: visible; }
+.pixel .chain path { fill: #56654b; transition: fill var(--dur), transform 260ms cubic-bezier(.3,1.5,.5,1); }
+.pixel .chain .c1 { transform: translate(-.4px,-.4px); }
+.pixel .chain .c2 { transform: translate(.4px,.4px); }
+.pixel .chain .c2 { fill: #7c8a6f; }
+.pixel .has-url .c1 { fill: var(--accent); }
+.pixel .has-name .c2 { fill: var(--text); }
+.pixel .ready .chain path { transform: none; }
+.pixel .big-name { display: block; text-align: center; cursor: text; }
+.pixel .big-name .pre { font: 400 1.375rem/1.2 var(--pixel); color: var(--muted); }
+.pixel .big-name input { display: block; text-align: center; font: 500 76px/1.15 var(--pixel); height: 84px; margin-top: -4px; letter-spacing: -.02em; color: var(--accent); caret-color: var(--text); transition: font-size 120ms; }
+.pixel .big-name input::placeholder { color: #4d5a44; }
+.pixel .creator .msg { justify-content: center; text-align: center; color: var(--muted); }
+.pixel .ctl { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-top: 16px; }
+.pixel .exp button { padding: 0 15px; color: var(--muted); font-weight: 500; }
+@media (hover: hover) { .pixel .exp button:hover { color: var(--text); } }
+.pixel .exp button[aria-checked=true] { color: var(--accent); }
+.pixel .mark { background: #2f3b29; clip-path: var(--shape); --step: 4px; height: 44px; }
+.pixel .hours { color: var(--muted); }
+.pixel .hours .pxb { --step: 4px; }
+.pixel .big { min-height: 56px; min-width: 156px; padding: 0 26px; display: inline-flex; align-items: center; justify-content: center; gap: 12px; font-weight: 600; font-size: 1.0625rem; color: var(--bg); --fill: var(--accent); --edge: var(--accent); transition: transform var(--dur); }
+@media (hover: hover) { .pixel .big:hover { --fill: var(--text); --edge: var(--text); transform: translateY(-2px); } }
+.pixel .big:active { transform: translateY(1px); }
+.pixel .links { margin-top: 72px; }
+.pixel .lhead { display: flex; align-items: center; justify-content: space-between; gap: 20px; min-height: 52px; margin-bottom: 8px; }
+.pixel h2 { margin: 0; font: 400 1.5rem/1.3 var(--pixel); color: var(--accent); }
+.pixel .search { --step: 4px; display: flex; align-items: center; gap: 10px; width: min(260px,62vw); height: 48px; padding: 0 14px; color: var(--muted); }
+.pixel .search .px { width: 20px; height: 20px; }
+.pixel .row::before { content: ""; position: absolute; inset: 0 0 auto; height: 2px; background: linear-gradient(90deg, #2c3528 50%, transparent 50%) 0 0/8px 2px; }
+.pixel .r { display: grid; grid-template-columns: 24px minmax(0,1fr) auto auto; align-items: center; column-gap: 18px; min-height: 80px; padding: 12px 0; }
+.pixel .r > .kind { color: #87a067; transition: color var(--dur); }
+@media (hover: hover) { .pixel .row:hover .r > .kind { color: var(--accent); } }
+.pixel .nm { font: 400 1.375rem/1.35 var(--pixel); }
+.pixel .dest, .pixel .left { font-size: .9375rem; color: var(--muted); }
+.pixel .acts { display: flex; margin-right: -10px; }
+@media (hover: hover) { .pixel .ic:hover { color: var(--accent); } }
+.pixel .tray .txt { padding: 0 16px 0 0; color: var(--muted); }
+.pixel .freshbar { min-height: 56px; padding: 0 20px; margin-bottom: 16px; --fill: var(--accent); --edge: var(--accent); color: var(--bg); }
+@media (hover: hover) { .pixel .freshbar:hover { --fill: var(--text); --edge: var(--text); } }
+.pixel .ef { padding: 20px 0 24px; display: grid; gap: 10px; }
+.pixel .f { display: flex; align-items: center; height: 52px; padding: 0 16px; --step: 4px; }
+.pixel .f .pre { color: var(--muted); white-space: nowrap; }
+.pixel .ef-btns .txt { padding: 0 20px; }
+.pixel .ef-btns .go { --fill: var(--accent); --edge: var(--accent); --step: 4px; color: var(--bg); font-weight: 600; }
+@media (hover: hover) { .pixel .ef-btns .go:hover { --fill: var(--text); --edge: var(--text); } }
+.pixel .gone-line { min-height: 64px; color: var(--muted); }
+.pixel .gone-line .nm { font-size: 1.125rem; }
+.pixel .timer { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: linear-gradient(90deg, var(--accent) 50%, transparent 50%) 0 0/8px 2px; animation: drainclip 5s steps(40) forwards; }
+@keyframes drainclip { from { clip-path: inset(0 0 0 0); } to { clip-path: inset(0 100% 0 0); } }
+.bit { position: fixed; z-index: 30; width: 6px; height: 6px; background: var(--accent); pointer-events: none; }
+.more { display: none; }
+@media (max-width: 719px) {
+  .pixel .wrap { padding: 32px 16px 130px; }
+  .pixel .src { padding-left: 16px; }
+  .pixel .ctl { flex-direction: column; align-items: stretch; gap: 12px; }
+  .pixel .exp { display: flex; justify-content: space-between; }
+  .pixel .exp button { padding: 0 11px; }
+  .pixel .big { width: 100%; }
+  .pixel .links { margin-top: 48px; }
+  .pixel .r { grid-template-columns: 24px minmax(0,1fr) auto; column-gap: 14px; }
+  .pixel .r > .left { grid-column: 2; grid-row: 2; }
+  .pixel .r > .kind, .pixel .r > .acts { grid-row: 1/3; }
+  .pixel .r > .body { grid-column: 2; }
+  .pixel .wide { display: none; }
+  .more { display: grid; }
+  .pixel .tray > div { padding-left: 38px; }
+}
+@media (min-width: 720px) { .pixel .tray { display: none; } }
+
+@media (max-width: 719px) { .freshbar { font-size: .9375rem; } .freshbar .do svg { display: none; } }
+@media (min-width: 360px) and (max-width: 719px) { .pixel .exp.haskeep button { padding-inline: 7px; } }
+@media (max-width: 359px) { .pixel .exp button { padding-inline: 7px; } .pixel .exp.haskeep button { padding-inline: 5px; font-size: .9375rem; } }
+
+/* ---------- First load ---------- */
+.sk { display: inline-block; max-width: 100%; height: .75em; vertical-align: middle; background: #2c3528; animation: pulse 1.1s ease-in-out infinite alternate; }
+.skel .dest { height: 1.5em; align-items: center; }
+.kind .sk { width: 24px; height: 24px; display: block; }
+
+@media (min-width: 720px) { .skel .left { margin-right: 122px; } }
+
+/* ---------- Ctrl+K menu ---------- */
+#menu { --step: 6px; --shape: polygon(var(--step) 0, calc(100% - var(--step)) 0, calc(100% - var(--step)) var(--step), 100% var(--step), 100% calc(100% - var(--step)), calc(100% - var(--step)) calc(100% - var(--step)), calc(100% - var(--step)) 100%, var(--step) 100%, var(--step) calc(100% - var(--step)), 0 calc(100% - var(--step)), 0 var(--step), var(--step) var(--step));
+  position: fixed; inset: 0; z-index: 40; padding: 12vh 24px 24px; background: #0b0d0bd9; opacity: 0; visibility: hidden; transition: opacity var(--dur), visibility 0s var(--dur); }
+#menu.open { opacity: 1; visibility: visible; transition-delay: 0s; }
+#menu .box { width: 100%; max-width: 600px; margin: auto; transform: translateY(-12px); transition: transform var(--dur) var(--ease); }
+#menu.open .box { transform: none; }
+#menu .ask { display: flex; align-items: center; gap: 14px; height: 64px; padding: 0 8px 0 20px; color: var(--muted); }
+#menu .ask input { height: 100%; text-overflow: ellipsis; font-size: 1.0625rem; color: var(--text); }
+#menu .ask input::placeholder { color: #8b9585; }
+#menu .ask .txt { padding: 0 14px; color: var(--muted); font-size: .9375rem; }
+#menu .found { position: relative; max-height: min(420px, calc(var(--seen, 100vh) - 12vh - 180px)); margin: 0 8px; padding: 8px 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+#menu .found::before, #menu .foot::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 2px; background: linear-gradient(90deg, #2c3528 50%, transparent 50%) 0 0/8px 2px; }
+#menu .found::before { position: sticky; display: block; margin-bottom: 6px; margin-top: -8px; z-index: 1; }
+#menu .it { --step: 4px; --fill: transparent; --edge: transparent; display: grid; grid-template-columns: 24px minmax(0,1fr) auto; align-items: center; column-gap: 16px; min-height: 60px; padding: 6px 14px 6px 12px; cursor: pointer; color: var(--muted); font-size: .9375rem; }
+#menu .it[aria-selected=true] { --fill: #2f3b29; --edge: #2f3b29; }
+#menu .it .px { color: #87a067; transition: color var(--dur); }
+#menu .it[aria-selected=true] .px { color: var(--accent); }
+#menu .it .nm { font: 400 1.25rem/1.3 var(--pixel); color: var(--text); }
+#menu .none { padding: 0 12px; }
+#menu .foot { position: relative; display: flex; justify-content: flex-end; gap: 4px; margin: 0 8px; padding: 8px 0; }
+#menu .foot .txt { gap: 10px; padding: 0 12px; color: var(--text); font-size: .9375rem; font-weight: 500; }
+#menu .foot .txt .do { display: grid; }
+#menu .foot .txt .do > span { grid-area: 1/1; transition: opacity var(--dur); }
+#menu .foot .txt .do > span:last-child, #menu .foot .did .do > span:first-child { opacity: 0; }
+#menu .foot .did .do > span:last-child { opacity: 1; color: var(--accent); }
+@media (hover: hover) { #menu .foot .txt:hover, #menu .ask .txt:hover { color: var(--accent); } }
+kbd { font: 500 .8125rem/1 var(--sans); color: var(--muted); }
+@media (pointer: coarse) { kbd { display: none; } }
+@media (max-width: 719px) {
+  #menu { padding: 8px 8px 0; }
+  #menu .ask { padding-left: 16px; }
+  #menu .found { max-height: calc(var(--seen, 100dvh) - 150px); }
+  #menu .foot { justify-content: space-between; }
+  #menu .foot .txt { flex: 1; justify-content: center; min-height: 48px; }
+}
+
+@media (max-width: 359px) { #menu .ask { padding: 0 4px 0 14px; gap: 10px; } #menu .ask .txt { padding: 0 10px; } }
+
+/* ---------- Missing or expired link ---------- */
+.lost { position: relative; min-height: 100vh; min-height: 100dvh; display: grid; place-content: center; justify-items: center; gap: 32px; padding: 32px 24px 12vh; text-align: center; }
+.lost svg { width: 160px; height: 75px; shape-rendering: crispEdges; overflow: visible; }
+.lost .c1 { fill: #56654b; transform: translate(-5px, 0); animation: part-a 600ms var(--ease) both; }
+.lost .c2 { fill: #7c8a6f; transform: translate(13px, 5px); animation: part-b 600ms var(--ease) both; }
+@keyframes part-a { from { transform: translate(0, 0); } }
+@keyframes part-b { from { transform: translate(8px, 5px); } }
+.lost h1 { margin: 0; max-width: 12em; font: 500 clamp(2.25rem, 9vw, 3.75rem)/1.1 var(--pixel); letter-spacing: -.02em; color: var(--accent); text-wrap: balance; }
+
+/* ---------- Demo control (not part of the design) ---------- */
+#dock { position: fixed; z-index: 50; right: max(12px, env(safe-area-inset-right)); bottom: calc(12px + env(safe-area-inset-bottom)); max-width: calc(100vw - 24px); background: #050605; border-radius: 8px; box-shadow: 0 8px 28px #000a; font: 500 .8125rem/1.3 var(--sans); }
+#dock .in { width: 0; transition: width var(--dur) var(--ease); overflow: hidden; }
+#dock.open .in { width: 300px; }
+#dock .line { display: flex; flex-wrap: wrap; width: 300px; padding: 6px 6px 0; }
+#dock button { min-height: 44px; padding: 0 12px; border-radius: 8px; white-space: nowrap; color: #a3a8a0; transition: color var(--dur), background var(--dur); }
+#dock button[aria-pressed=true] { color: #fff; background: #232623; }
+@media (hover: hover) { #dock button:hover { color: #fff; } }
+#dock button:focus-visible { outline-offset: -3px; }
+#dock [data-d=min] { display: block; margin-left: auto; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: 0s !important; transition-delay: 0s !important; }
+  .saving .dest { animation: none; opacity: .6; }
+  .timer, .sk, .lost path { animation: none !important; }
+}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div id="menu" inert></div>
+<div id="dock" aria-label="Demo controls"></div>
+<script>
+"use strict";
+/* ---------- Text, one table ---------- */
+const DOMAIN = "guilatrova.com/l/";
+const T = {
+  title: "Short links", url: "Long link", urlPh: "Paste a long link", name: "Short name", namePh: "name",
+  paste: "Paste", urlPhShort: "A long link", hintTouch: "Hold to paste", hintKey: k => `Press ${k}+V`, create: "Create", replace: "Replace", copy: "Copy", copied: "Copied", edit: "Edit", del: "Delete", undo: "Undo",
+  more: "More", save: "Save", cancel: "Cancel", search: "Search", links: "Links", again: "Try again", expires: "Expires",
+  e1: "1h", e24: "24h", e168: "7d", enever: "never", ecustom: "custom",
+  hours: "hours", keepIt: "Keep the old one",
+  needUrl: "Paste the long link first.", badUrl: "That is not a web address.", needName: "Give it a short name.",
+  badName: "Use letters, numbers, - and _ only.", reserved: n => `<b>${n}</b> is reserved. Pick another name.`,
+  badHours: "Use a number above 0.", taken: (n, d) => `<b>${n}</b> already goes to ${d}.`, takenEdit: n => `<b>${n}</b> is already in use.`,
+  doReplace: "Replace it",
+  willSet: n => `<b>${n}</b> will go to the new link.`,
+  failNew: n => `Could not save <b>${n}</b>.`, failEdit: "Could not save. Changed back.", failDel: "Could not delete. It is still here.",
+  noCopy: a => `Could not copy. Select it: <b>${a}</b>`, deleted: "deleted", empty: "Your links will show up here.", nothing: q => `Nothing matches “${q}”.`,
+  missing: "Link not found or expired",
+  menu: "Menu", menuPh: "Find a link or an action", newLink: "New link", close: "Close", esc: "Esc",
+  min: n => `${n} min left`, h: n => `${n} h left`, d: n => `${n} days left`
+};
+
+/* ---------- Helpers ---------- */
+const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+const calm = matchMedia("(prefers-reduced-motion: reduce)");
+const ms = n => calm.matches ? 0 : n;
+const MOD = /Mac|iPhone|iPad/.test(navigator.platform) ? "Cmd" : "Ctrl";
+const DUR = 200, EASE = "cubic-bezier(.3,.7,.2,1)", HOUR = 36e5;
+
+function fold(el, open, after) {
+  if (!el || el.classList.contains("open") === open) return;
+  clearTimeout(el._t);
+  el.classList.remove("done");
+  el.offsetHeight;
+  el.classList.toggle("open", open);
+  el.inert = !open;
+  el._t = setTimeout(() => { if (open) el.classList.add("done"); after?.(); }, ms(DUR) + 20);
+}
+function morph(box, change) {
+  const a = box.offsetHeight; change(); const b = box.offsetHeight;
+  if (a !== b && ms(1)) box.animate([{ height: a + "px", overflow: "hidden" }, { height: b + "px", overflow: "hidden" }], { duration: DUR, easing: EASE });
+}
+function note(el, html) {
+  if (!el || (el._h || "") === html) return;
+  const box = el.firstElementChild, was = el._h; el._h = html;
+  if (!html) return fold(el, false, () => { if (!el._h) box.innerHTML = ""; });
+  if (was) morph(box, () => box.innerHTML = html); else { box.innerHTML = html; fold(el, true); }
+}
+const msg = (html, action = "", bad = true) => `<div class="msg ${bad ? "bad" : ""}"><span>${html}</span>${action}</div>`;
+const lnk = (act, label) => `<button type="button" class="lnk" data-act="${act}">${label}</button>`;
+
+/* ---------- Icons ---------- */
+const bits = (rows, cls = "px") => {
+  const w = Math.max(...rows.map(r => r.length)); let d = "";
+  rows.forEach((r, y) => { for (const m of r.matchAll(/#+/g)) d += `M${m.index} ${y}h${m[0].length}v1h-${m[0].length}z`; });
+  return `<svg class="${cls}" viewBox="0 0 ${w} ${rows.length}" aria-hidden="true"><path d="${d}"/></svg>`;
+};
+const P = {
+  plus: ["............", "............", ".....##.....", ".....##.....", ".....##.....", "..########..", "..########..", ".....##.....", ".....##.....", ".....##.....", "............", "............"],
+  copy: ["............", ".#######....", ".#.....#....", ".#..#######.", ".#..#.....#.", ".#..#.....#.", ".#..#.....#.", ".####.....#.", "....#.....#.", "....#.....#.", "....#######.", "............"],
+  check: ["............", "............", "..........#.", ".........##.", "........##..", ".#.....##...", ".##...##....", "..##.##.....", "...###......", "....#.......", "............", "............"],
+  edit: ["............", "........##..", ".......#..#.", "......#...#.", ".....#...#..", "....#...#...", "...#...#....", "..#...#.....", ".##..#......", ".#.##.......", ".###........", "............"],
+  del: ["............", "....####....", ".##########.", "............", "..########..", "..#......#..", "..#.#..#.#..", "..#.#..#.#..", "..#.#..#.#..", "..#......#..", "..########..", "............"],
+  more: ["............", "............", "............", "............", "............", ".##..##..##.", ".##..##..##.", "............", "............", "............", "............", "............"],
+  search: ["............", "...####.....", "..#....#....", ".#......#...", ".#......#...", ".#......#...", ".#......#...", "..#....#....", "...####.#...", ".........#..", "..........#.", "............"],
+  go: ["............", "............", "............", "......#.....", "......##....", ".......##...", ".#########..", ".#########..", ".......##...", "......##....", "......#.....", "............"],
+  link: ["............", "............", "............", ".#######....", ".#.....#....", ".#..#######.", ".#..#..#..#.", ".#######..#.", "....#.....#.", "....#######.", "............", "............"],
+  video: ["............", "............", ".##########.", ".#........#.", ".#..##....#.", ".#..####..#.", ".#..####..#.", ".#..##....#.", ".#........#.", ".##########.", "............", "............"],
+  slides: ["............", "############", ".#........#.", ".#.....#..#.", ".#...#.#..#.", ".#.#.#.#..#.", ".#.#.#.#..#.", ".#........#.", ".##########.", "....#..#....", "...#....#...", "............"],
+  doc: ["............", "..######....", "..#....##...", "..#....###..", "..#......#..", "..#.####.#..", "..#......#..", "..#.####.#..", "..#......#..", "..#......#..", "..########..", "............"],
+  form: ["............", ".###........", ".#.#.######.", ".###........", "............", ".###........", ".###.######.", ".###........", "............", ".###........", ".#.#.######.", ".###........"],
+  code: ["............", "............", "...#....#...", "..#......#..", ".#........#.", "#..........#", ".#........#.", "..#......#..", "...#....#...", "............", "............", "............"],
+  photo: ["............", "............", ".##########.", ".#........#.", ".#.##.....#.", ".#.##..#..#.", ".#....###.#.", ".#..#.###.#.", ".#.######.#.", ".##########.", "............", "............"]
+};
+const icon = n => bits(P[n]);
+/* Two rings that pass over and under each other */
+function rings(w, h, dx, dy) {
+  const ring = (x0, y0, cut) => {
+    const rows = [];
+    for (let y = 0; y < h; y++) { let d = ""; for (let x = 0; x < w; x++) {
+      const edge = x < 2 || y < 2 || x >= w - 2 || y >= h - 2, corner = (x === 0 || x === w - 1) && (y === 0 || y === h - 1);
+      if (edge && !corner && !cut(x + x0, y + y0)) d += `M${x + x0} ${y + y0}h1v1h-1z`;
+    } rows.push(d); }
+    return rows.join("");
+  };
+  const on = (v, at) => v === at || v === at + 1;
+  return [ring(0, 0, (x, y) => on(x, w - 2) && on(y, dy)), ring(dx, dy, (x, y) => on(x, dx) && on(y, h - 2))];
+}
+const [RA, RB] = rings(14, 10, 8, 5), [RING] = rings(14, 10, 99, 99), [FA, FB] = rings(10, 9, 4, 5);
+const FAVICON = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" shape-rendering="crispEdges"><path fill="#141714" d="M0 0h16v16H0z"/><g transform="translate(1 1)"><path fill="#c5ed95" d="${FA}"/><path fill="#eeeee5" d="${FB}"/></g></svg>`;
+
+/* ---------- Demo data ---------- */
+const FEW = [
+  ["talk", "https://docs.google.com/presentation/d/1xT9qLmV4cW8eRk2ZpYb7NnHs3FdGjUa6MoQ5iKwE0rC/edit?usp=sharing&slide=id.g2c41f0a9d3_0_128", 24 * HOUR - 6e4],
+  ["demo-video", "https://www.youtube.com/watch?v=k7Zq2mXr9Lw&list=PL4cUxeGkcC9hYJ8b2TqW&index=3&t=412s", null],
+  ["feedback", "https://docs.google.com/forms/d/e/1FAIpQLSdX8rM2vN6tYc4KbW9zQ1hJ5pG7uEoR3sLfA0iDkTqVwBxHyCnZm/viewform?usp=pp_url&entry.1048=Workshop", 2.7 * HOUR],
+  ["proposal", "https://docs.google.com/document/d/1aVn8KpR5xQ2mZt7LcYw4HsJd9EfUg3BoXi6NrTqMk0P/edit#heading=h.3znysh7", 6 * 24 * HOUR]
+];
+const MORE = `slides-pt|https://speakerdeck.com/workshops/clean-tests-in-practice|n
+contract|https://www.notion.so/Service-agreement-2027-f3b91c7ad0e24c86b5a17d2e9f604c18?pvs=4|48
+photos|https://photos.google.com/share/AF1QipN7xKd2VwR9mTqLzYc4HbJ8sGpE5uFoAi3nXrMk6CvWt1ZyQe0DjPlBhUg|168
+repo|https://github.com/example/clean-tests-workshop/tree/main/exercises/03-fixtures|n
+signup|https://tally.so/r/w7Zk2Q?utm_source=newsletter&utm_medium=email&utm_campaign=january|30
+call|https://meet.google.com/abc-defg-hij|1
+recording|https://vimeo.com/912345678/4c1d0e7b2a|n
+agenda|https://docs.google.com/document/d/1Qz7WmYt4LpRk8NvXc2HsJb5Ed/edit|20
+map|https://www.google.com/maps/place/Ibirapuera+Park/@-23.5874,-46.6576,15z/data=!3m1!4b1!4m6!3m5!1s0x94ce59f1069d11d1|n
+reading-list|https://www.goodreads.com/review/list/10293847?shelf=to-read&sort=date_added|n
+invoice|https://example.com/billing/documents/2027/01/INV-000482.pdf?token=eyJhbGciOiJIUzI1NiJ9|12
+quickstart|https://docs.python.org/3/tutorial/venv.html#creating-virtual-environments|n
+rsvp|https://forms.gle/8Zt4LqWmYc2RkNvXb|72
+menu|https://example.com/files/dinner-menu-january.pdf|5
+ticket|https://example.com/orders/8842193/tickets/download?format=pdf|9
+podcast|https://open.spotify.com/episode/4rOoJ6Egrf8K2IrywzwOMk?si=6f1b2c3d4e5f|n
+checklist|https://www.notion.so/Launch-checklist-9e0d47b1c2aa4f63|n
+mockup|https://www.figma.com/design/Xy7Kp2Lm9Qw4Rt8Vb3Nz/Checkout-flow?node-id=412-1083|36
+trailer|https://youtu.be/Zk7mQ2xR9Lw|n
+survey-results|https://docs.google.com/spreadsheets/d/1Lk8RtVm4YwZq2XpNc7HsJb5Ed9Fg/edit#gid=0|n
+wifi|https://example.com/guest-network|24
+workshop-2027-sao-paulo-exercises|https://github.com/example/workshop-2027/archive/refs/heads/main.zip|n
+bio|https://www.example.com/about/short-bio-and-headshots|n
+course|https://www.udemy.com/course/testing-from-zero/?couponCode=JANUARY2027&referralCode=A1B2C3|96
+gift|https://www.amazon.com/hz/wishlist/ls/2XKQ7RZ8N4LMV?ref_=wl_share|n
+draft|https://docs.google.com/document/d/1Nc7HsJb5Ed9Fg2XpLk8RtVm4YwZq/edit?tab=t.0|3
+article|https://example.com/blog/why-small-functions-read-better|n
+intro-call|https://cal.com/example/30min?month=2027-01|n
+receipts|https://drive.google.com/drive/folders/1Xp2Nc7HsJb5Ed9FgLk8RtVm4YwZq|48
+cheatsheet|https://example.com/downloads/git-cheatsheet.pdf|n
+live|https://www.youtube.com/live/Rk8NvXc2HsJ?feature=share|2
+template|https://www.notion.so/Meeting-notes-template-51c0aa7e|n
+poll|https://www.menti.com/alqz7wmyt4lp|1
+setlist|https://open.spotify.com/playlist/37i9dQZF1DX0XUsuxWHRQd|n
+parking|https://maps.app.goo.gl/Yw4ZqLk8RtVm2XpN7|6
+slides-en|https://docs.google.com/presentation/d/1Ed9Fg2XpNc7HsJb5Lk8RtVm4YwZq/edit|n`.split("\n").map(s => { const [n, u, h] = s.split("|"); return [n, u, h === "n" ? null : h * HOUR - 9e5]; });
+let uid = 0;
+const seed = kind => (kind === "empty" ? [] : kind === "few" ? FEW : [...FEW, ...MORE]).map(([name, url, left], i) => ({ id: ++uid, name, url, exp: left === null ? null : Date.now() + left, made: Date.now() - (i + 1) * 9e6 }));
+
+/* ---------- State ---------- */
+const blankForm = () => ({ url: "", name: "", exp: "24", hours: "36", armed: false, touched: {} });
+let links = seed("few"), form = blankForm(), query = "", fresh = null, editing = null, draft = null, trayId = null, failed = null, loading = false;
+const demo = { list: "few", slow: false, fail: false };
+const app = $("#app"), rows = new Map();
+const byId = id => links.find(l => l.id === +id);
+
+/* ---------- Rules ---------- */
+function parseUrl(s) {
+  s = s.trim();
+  if (!s || /\s/.test(s)) return null;
+  if (!/^https?:\/\//i.test(s)) { if (/^[a-z][a-z0-9+.-]*:(\/\/|[^0-9])/i.test(s)) return null; s = "https://" + s; }
+  try { const u = new URL(s); return /\.[a-z0-9-]{2,}$/i.test(u.hostname) ? u.href : null; } catch { return null; }
+}
+const owner = (name, self) => links.find(l => !l.gone && l.id !== self && l.name === name.toLowerCase() && (l.exp === null || l.exp > Date.now()));
+function nameIssue(name, self) {
+  if (!name) return { kind: "empty" };
+  if (!/^[a-z0-9_-]{1,512}$/i.test(name)) return { kind: "bad" };
+  if (["create", "api"].includes(name.toLowerCase())) return { kind: "reserved" };
+  const link = owner(name, self);
+  return link ? { kind: "taken", link } : null;
+}
+const hoursOk = f => f.exp !== "custom" || (Number(f.hours) > 0 && Number(f.hours) < 1e6);
+const expiry = (f, current) => f.exp === "keep" ? current : f.exp === "never" ? null : Date.now() + Number(f.exp === "custom" ? f.hours : f.exp) * HOUR;
+function timeLeft(exp) {
+  if (exp === null) return "";
+  const m = Math.max(1, Math.ceil((exp - Date.now()) / 6e4));
+  return m < 60 ? T.min(m) : m <= 48 * 60 ? T.h(Math.ceil(m / 60)) : T.d(Math.ceil(m / 1440));
+}
+function kindOf(url) {
+  const u = url || "";
+  if (/youtu\.?be|vimeo|loom\./.test(u)) return "video";
+  if (/\/presentation\/|speakerdeck|slides\.com|pitch\.com/.test(u)) return "slides";
+  if (/\/forms?\/|forms\.gle|tally\.so|typeform|menti\.com/.test(u)) return "form";
+  if (/\/document\/|\/spreadsheets\/|notion\.|\.pdf/.test(u)) return "doc";
+  if (/github\.com|gitlab/.test(u)) return "code";
+  if (/photos\.|figma\.com/.test(u)) return "photo";
+  return "link";
+}
+function splitUrl(url) { try { const u = new URL(url); return [u.hostname.replace(/^www\./, ""), (u.pathname === "/" ? "" : u.pathname) + u.search + u.hash]; } catch { return [url, ""]; } }
+
+/* ---------- Pretend server ---------- */
+const server = () => { const fails = demo.fail; return new Promise((ok, no) => setTimeout(() => fails ? no(new Error("offline")) : ok(), demo.slow ? 2600 : 450)); };
+function track(link, promise) {
+  const t = setTimeout(() => { link.saving = true; paintId(link.id); }, 1000);
+  return promise.finally(() => { clearTimeout(t); link.saving = false; paintId(link.id); });
+}
+
+/* ---------- Pieces of markup ---------- */
+const field = (k, label, ph, extra = "") => `<input data-k="${k}" aria-label="${label}" placeholder="${ph}" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" size="1" ${extra}>`;
+const noteBox = k => `<div class="fold nb" data-note="${k}" role="status" inert><div></div></div>`;
+const EXP = ["1", "24", "168", "never", "custom"];
+function expHTML(keepLabel) {
+  const all = keepLabel ? ["keep", ...EXP] : EXP;
+  return `<div class="exp ${keepLabel ? "haskeep" : ""}" role="radiogroup" aria-label="${T.expires}"><span class="mark"></span>${all.map(e => `<button type="button" role="radio" data-e="${e}">${e === "keep" ? keepLabel : T["e" + e]}</button>`).join("")}</div>
+  <div class="fold hf2" inert><div><label class="hours"><span class="pxb">${field("hours", T.hours, "36", 'inputmode="decimal" maxlength="7"')}</span>${T.hours}</label></div></div>${noteBox("hours")}`;
+}
+const ib = (act, label, cls = "") => `<button type="button" class="ic ${cls}" data-act="${act}" aria-label="${label}" title="${label}">${icon(act)}</button>`;
+const copyB = () => `<button type="button" class="ic" data-act="copy" aria-label="${T.copy}" title="${T.copy}"><span class="swap">${icon("copy")}${icon("check")}</span></button>`;
+const search = () => `<div class="fold sf" inert><div><label class="search pxb">${icon("search")}<input data-k="q" type="search" aria-label="${T.search}" placeholder="${T.search}" autocomplete="off" spellcheck="false"></label></div></div>`;
+const pasteB = () => `<span class="pastew"><button type="button" class="txt" data-act="paste">${T.paste}</button><span class="hint" role="status"></span></span>`;
+const urlField = ph => field("url", T.url, ph, 'inputmode="url" enterkeyhint="next"');
+const nameField = () => field("name", T.name, T.namePh, 'maxlength="512" enterkeyhint="done"');
+
+const PAGE = () => `<div class="glow"></div><main class="wrap"><h1 class="vh">${T.title}</h1>
+  <form class="creator" novalidate>
+    <label class="src pxb"><span class="kind"></span>${urlField(T.urlPh)}${pasteB()}</label>${noteBox("url")}
+    <div class="chain" aria-hidden="true"><svg viewBox="0 0 22 15"><path class="c1" d="${RA}"/><path class="c2" d="${RB}"/></svg></div>
+    <label class="big-name"><span class="pre">${DOMAIN}</span>${nameField()}</label>${noteBox("name")}
+    <div class="ctl"><div>${expHTML()}</div><button class="big pxb" data-act="create"><span class="lbl">${T.create}</span>${icon("go")}</button></div>${noteBox("form")}
+  </form>
+  <section class="links"><div class="lhead"><h2>${T.links}</h2>${search()}</div><ul id="list" tabindex="-1"></ul></section></main>`;
+const ROW = () => `<div class="r"><span class="kind" data-f="icon"></span><div class="body"><div class="nm" data-f="name"></div><div class="dest" data-f="dest"></div></div><span class="left" data-f="left"></span>
+  <div class="acts">${copyB()}${ib("edit", T.edit, "wide")}${ib("del", T.del, "wide")}${ib("more", T.more, "more")}</div></div>`;
+/* Public page for a link that is missing or expired. It shows nothing else. */
+const MISSING = () => `<div class="glow"></div><main class="lost"><svg viewBox="-5 0 32 15" aria-hidden="true"><path class="c1" d="${RING}"/><path class="c2" d="${RING}"/></svg><h1>${T.missing}</h1></main>`;
+
+/* ---------- Creator ---------- */
+function keepChoice(box, text) {
+  const old = $('[data-e="keep"]', box);
+  if ((old?.textContent || "") === text) return;
+  if (old && text) { old.textContent = text; return; }
+  const from = new Map($$("[data-e]", box).map(b => [b, b.offsetLeft]));
+  box.classList.toggle("haskeep", !!text);
+  if (old) old.remove();
+  else { const b = document.createElement("button"); b.type = "button"; b.dataset.e = "keep"; b.setAttribute("role", "radio"); b.textContent = text; $(".mark", box).after(b); }
+  if (ms(1)) $$("[data-e]", box).forEach(b => b.animate(from.has(b) ? [{ transform: `translateX(${from.get(b) - b.offsetLeft}px)` }, { transform: "none" }] : [{ opacity: 0 }, { opacity: 1 }], { duration: DUR, easing: EASE }));
+}
+function syncExp(root, f, keepText) {
+  const box = $(".exp", root); if (!box) return;
+  if (keepText !== undefined) keepChoice(box, keepText);
+  const keep = $$("[data-e]", box);
+  let on = null;
+  keep.forEach(b => { const sel = b.dataset.e === f.exp; b.setAttribute("aria-checked", sel); if (sel) on = b; });
+  keep.forEach((b, i) => b.tabIndex = (on ? b === on : i === 0) ? 0 : -1);
+  const mark = $(".mark", box);
+  mark.style.opacity = on ? 1 : 0;
+  if (on && on.offsetWidth) { mark.style.width = on.offsetWidth + "px"; mark.style.transform = `translate(${on.offsetLeft}px,${on.offsetTop}px)`; }
+  fold($(".hf2", root), f.exp === "custom");
+  const h = $('[data-k="hours"]', root); if (h && h.value !== f.hours) h.value = f.hours;
+  note($('[data-note="hours"]', root), hoursOk(f) ? "" : msg(T.badHours));
+}
+const ctx = document.createElement("canvas").getContext("2d");
+function fit(input, family, max, min, width) {
+  ctx.font = `500 100px ${family}`;
+  const w = ctx.measureText(input.value || input.placeholder).width / 100;
+  return Math.max(min, Math.min(max, Math.floor((width - 12) / w)));
+}
+function sync() {
+  const c = $(".creator"); if (!c) return;
+  const url = parseUrl(form.url), issue = nameIssue(form.name), kind = kindOf(url);
+  if (form.armed && issue?.kind !== "taken") disarm();
+  const nameFine = !issue || (issue.kind === "taken" && form.armed);
+  c.classList.toggle("has-url", !!url);
+  c.classList.toggle("has-name", nameFine);
+  c.classList.toggle("ready", !!url && nameFine && hoursOk(form));
+  c.classList.toggle("typed", !!form.url);
+  for (const k of ["url", "name"]) {
+    const i = $(`[data-k="${k}"]`, c); if (i.value !== form[k]) i.value = form[k];
+    i.setAttribute("aria-invalid", k === "url" ? !!(form.touched.url && !url) : !!(form.name && !nameFine));
+  }
+  const ki = $(".src .kind", c);
+  if (ki && ki.dataset.kind !== kind) { ki.dataset.kind = kind; ki.innerHTML = icon(kind); }
+  const nameI = $('[data-k="name"]', c);
+  nameI.style.fontSize = fit(nameI, '"Pixelify Sans"', innerWidth < 720 ? 60 : 76, 18, c.clientWidth) + "px";
+  syncExp(c, form, form.armed && issue.link.exp !== null ? timeLeft(issue.link.exp) : "");
+  note($('[data-note="url"]', c), form.touched.url && !url ? msg(form.url.trim() ? T.badUrl : T.needUrl) : "");
+  const n = esc(form.name.toLowerCase());
+  let nh = "";
+  if (issue?.kind === "bad") nh = msg(T.badName);
+  else if (issue?.kind === "reserved") nh = msg(T.reserved(n));
+  else if (issue?.kind === "empty" && form.touched.name) nh = msg(T.needName);
+  else if (issue?.kind === "taken") nh = form.armed
+    ? msg(T.willSet(n), lnk("disarm", T.keepIt), false)
+    : msg(T.taken(n, esc(splitUrl(issue.link.url)[0])), lnk("arm", T.doReplace), false);
+  note($('[data-note="name"]', c), nh);
+  note($('[data-note="form"]', c), failed ? msg(T.failNew(esc(failed.name)), lnk("again", T.again)) : "");
+  const lbl = form.armed ? T.replace : T.create, le = $(".big .lbl", c);
+  if (le.textContent !== lbl) le.textContent = lbl;
+}
+let armedAt = 0, createdAt = 0;
+function arm() { armedAt = Date.now(); form.armed = true; form.before = form.exp; form.exp = owner(form.name).exp === null ? "never" : "keep"; sync(); $(".creator .big").focus({ preventScroll: true }); }
+function disarm() { if (!form.armed) return; form.armed = false; if (form.exp === "keep" && !form.before) form.before = "24"; if (form.before) form.exp = form.before; form.before = null; }
+
+function submit() {
+  if (!form.url && !form.name && Date.now() - createdAt < 1500) return; // second half of a double press
+  const c = $(".creator"), url = parseUrl(form.url), issue = nameIssue(form.name);
+  form.touched = { url: true, name: true };
+  sync();
+  if (!url) return $('[data-k="url"]', c).focus();
+  if (issue?.kind === "taken" && !form.armed) { const b = $('[data-act="arm"]', c); b.focus(); if (ms(1)) b.animate([{ transform: "none" }, { transform: "translateX(5px)" }, { transform: "none" }], { duration: 180, iterations: 2 }); return; }
+  if (issue && issue.kind !== "taken") return $('[data-k="name"]', c).focus();
+  if (!hoursOk(form)) return $('[data-k="hours"]', c).focus();
+  const payload = { name: form.name.toLowerCase(), url, exp: expiry(form, issue?.link.exp) };
+  burst($(".creator .big"));
+  createdAt = Date.now();
+  form = blankForm(); failed = null;
+  put(payload);
+}
+function put(p) {
+  const old = owner(p.name);
+  let link, before;
+  if (old) { link = old; before = { url: old.url, exp: old.exp, made: old.made }; Object.assign(old, { url: p.url, exp: p.exp, made: Date.now() }); old.err = ""; }
+  else {
+    links.filter(l => l.gone && l.name === p.name).forEach(drop);
+    link = { id: ++uid, name: p.name, url: p.url, exp: p.exp, made: Date.now() }; links.unshift(link);
+  }
+  if (query) { query = ""; const q = $('[data-k="q"]'); if (q) q.value = ""; }
+  fresh = link.id; trayId = null; if (editing === link.id) editing = draft = null;
+  sync(); renderList();
+  const el = rows.get(link.id);
+  setTimeout(() => { const b = $(".freshbar", el); if (b && fresh === link.id) { b.focus({ preventScroll: true }); const r = b.getBoundingClientRect(); if (r.bottom > innerHeight - 70 || r.top < 0) b.scrollIntoView({ block: "center", behavior: ms(1) ? "smooth" : "auto" }); } }, ms(DUR) + 40);
+  track(link, server()).catch(() => {
+    if (before) { if (link.url === p.url && link.exp === p.exp) Object.assign(link, before); } else { links = links.filter(l => l !== link); if (editing === link.id) editing = draft = null; }
+    if (fresh === link.id) fresh = null;
+    failed = { ...p, replace: !!before }; sync(); renderList();
+  });
+}
+function burst(b) {
+  if (!ms(1)) return;
+  const r = b.getBoundingClientRect();
+  for (let i = 0; i < 12; i++) {
+    const s = document.createElement("i"); s.className = "bit"; s.style.left = r.left + r.width * (i + .5) / 12 + "px"; s.style.top = r.top + "px"; document.body.append(s);
+    s.animate([{ transform: "none", opacity: 1 }, { transform: `translate(${Math.round((i - 5.5) * 1.6) * 6}px,${-18 - (i * 7 % 5) * 12}px)`, opacity: 0 }], { duration: 420, easing: "steps(9)" }).onfinish = () => s.remove();
+  }
+}
+
+/* ---------- List ---------- */
+const LONG = 8;
+function visible() {
+  const q = query.trim().toLowerCase();
+  return links.filter(l => !q || l.name.includes(q) || l.url.toLowerCase().includes(q)).sort((a, b) => b.made - a.made);
+}
+function makeRow(l) {
+  const el = document.createElement("li"); el.className = "row"; el.dataset.id = l.id;
+  el.innerHTML = `<div class="fold main open done"><div>${ROW()}</div></div>
+    <div class="fold freshf" inert><div><button type="button" class="freshbar pxb" data-act="copy"><span class="addr" data-f="addr"></span><span class="do"><span>${T.copy}${icon("copy")}</span><span>${T.copied}${icon("check")}</span></span></button></div></div>
+    <div class="fold tray" inert><div><button type="button" class="txt" data-act="edit">${icon("edit")}${T.edit}</button><button type="button" class="txt" data-act="del">${icon("del")}${T.del}</button></div></div>
+    <div class="fold editf" inert><div></div></div>
+    <div class="fold gonef" inert><div><div class="gone-line"><span class="nm" data-f="gone"></span><span>${T.deleted}</span>${lnk("undo", T.undo)}<i class="timer" hidden></i></div></div></div>
+    ${noteBox("row")}`;
+  return el;
+}
+const setText = (el, v) => { if (el && el.textContent !== v) el.textContent = v; };
+function paint(el, l) {
+  const f = k => $(`[data-f="${k}"]`, el), [host, path] = splitUrl(l.url), kind = kindOf(l.url), left = timeLeft(l.exp);
+  setText(f("name"), l.name); setText(f("gone"), l.name); setText(f("addr"), DOMAIN + l.name); setText(f("left"), left);
+  f("name").title = l.name;
+  const d = f("dest");
+  if (d.title !== l.url) { d.title = l.url; d.innerHTML = `<span class="host">${esc(host)}</span><span class="path">${esc(path)}</span>`; }
+  const i = f("icon"); if (i && i.dataset.kind !== kind) { i.dataset.kind = kind; i.innerHTML = icon(kind); }
+  el.classList.toggle("saving", !!l.saving);
+  const edit = editing === l.id, shown = !l.gone && !edit;
+  fold($(".main", el), shown);
+  fold($(".freshf", el), shown && fresh === l.id);
+  fold($(".tray", el), shown && trayId === l.id);
+  $(".more", el)?.setAttribute("aria-expanded", trayId === l.id);
+  const ef = $(".editf", el), eb = ef.firstElementChild;
+  if (edit && !eb.innerHTML) buildEdit(eb, l);
+  fold(ef, edit, edit ? null : () => { if (editing !== l.id) eb.innerHTML = ""; });
+  const gf = $(".gonef", el); $(".timer", gf).hidden = !l.gone; fold(gf, !!l.gone);
+  note($('[data-note="row"]', el), l.err && !l.gone && !edit ? msg(l.err, l.redo ? lnk("redo", T.again) : "") : "");
+}
+function paintId(id) { const l = byId(id), el = rows.get(id); if (l && el) paint(el, l); }
+
+function renderList(quiet) {
+  const list = $("#list"); if (!list) return;
+  const want = visible(), ids = new Set(want.map(l => l.id)), animate = !quiet && ms(1);
+  const base = list.getBoundingClientRect(), before = new Map();
+  if (animate) for (const [id, el] of rows) { const r = el.getBoundingClientRect(); before.set(id, { x: r.left - base.left, y: r.top - base.top, w: r.width }); el._flip?.cancel(); }
+  for (const [id, el] of [...rows]) if (!ids.has(id)) {
+    rows.delete(id);
+    if (!animate) { el.remove(); continue; }
+    const b = before.get(id);
+    Object.assign(el.style, { position: "absolute", left: b.x + "px", top: b.y + "px", width: b.w + "px", pointerEvents: "none" }); el.inert = true; el.classList.add("leaving");
+    el.animate([{ opacity: 1 }, { opacity: 0, transform: "scale(.98)" }], { duration: 160, fill: "forwards" }).onfinish = () => el.remove();
+  }
+  const added = [];
+  let prev = null;
+  for (const l of want) {
+    let el = rows.get(l.id);
+    if (!el) { el = makeRow(l); rows.set(l.id, el); added.push(el); }
+    const next = prev ? prev.nextElementSibling : list.firstElementChild;
+    if (next !== el) { if (prev) prev.after(el); else list.prepend(el); }
+    prev = el; paint(el, l);
+  }
+  let none = $(":scope > .none", list);
+  const q = query.trim(), text = want.length || loading ? "" : q && links.length ? T.nothing(q) : T.empty;
+  if (!text && none) {
+    if (!animate) none.remove();
+    else {
+      const el = none; el.className = "leaving"; Object.assign(el.style, { position: "absolute", left: 0, right: 0, top: 0 });
+      el.innerHTML = `<div class="none">${el.innerHTML}</div>`;
+      el.animate([{ opacity: 1 }, { opacity: 0, transform: "scale(.98)" }], { duration: 160, fill: "forwards" }).onfinish = () => el.remove();
+    }
+  } else if (!text) { /* nothing to show */ }
+  else { if (!none) { none = document.createElement("li"); none.className = "none"; list.append(none); if (animate) none.animate([{ opacity: 0 }, { opacity: 1 }], { duration: DUR }); } none.textContent = text; }
+  if (animate) {
+    const b2 = list.getBoundingClientRect();
+    for (const [id, el] of rows) {
+      const b = before.get(id); if (!b) continue;
+      const r = el.getBoundingClientRect(), dx = b.x - (r.left - b2.left), dy = b.y - (r.top - b2.top);
+      if (Math.abs(dx) + Math.abs(dy) > 1) el._flip = el.animate([{ transform: `translate(${dx}px,${dy}px)` }, { transform: "none" }], { duration: 220, easing: EASE });
+    }
+    added.forEach(el => el.animate([{ opacity: 0, transform: "translateY(-10px)" }, { opacity: 1, transform: "none" }], { duration: 220, easing: EASE }));
+  }
+  fold($(".sf"), links.filter(l => !l.gone).length > LONG || !!query);
+}
+function drop(l) { clearTimeout(l.timer); links = links.filter(x => x !== l); }
+
+/* ---------- Edit in place ---------- */
+function buildEdit(box, l) {
+  box.innerHTML = `<div class="ef"><label class="f name pxb"><span class="pre">/l/</span>${nameField()}</label>${noteBox("name")}<label class="f pxb">${urlField(T.urlPh)}</label>${noteBox("url")}
+    <div>${expHTML(l.exp === null ? "" : timeLeft(l.exp))}</div><div class="ef-btns"><button type="button" class="txt" data-act="cancel">${T.cancel}</button><button type="button" class="txt go pxb" data-act="save">${T.save}</button></div></div>`;
+  $('[data-k="name"]', box).value = draft.name; $('[data-k="url"]', box).value = draft.url;
+  syncEdit(box);
+}
+function syncEdit(box = $(".editf > div", rows.get(editing))) {
+  const issue = nameIssue(draft.name, editing), url = parseUrl(draft.url), n = esc(draft.name.toLowerCase());
+  note($('[data-note="name"]', box), !issue ? "" : msg({ empty: T.needName, bad: T.badName, reserved: T.reserved(n), taken: T.takenEdit(n) }[issue.kind]));
+  note($('[data-note="url"]', box), !url && (draft.tried || !draft.url) ? msg(draft.url ? T.badUrl : T.needUrl) : "");
+  syncExp(box, draft);
+  return { ok: !issue && url && hoursOk(draft), url, issue };
+}
+function openEdit(l) {
+  editing = l.id; draft = { name: l.name, url: l.url, exp: l.exp === null ? "never" : "keep", hours: "36" }; trayId = null; l.err = "";
+  renderList();
+  setTimeout(() => $('.editf [data-k="url"]', rows.get(l.id))?.focus({ preventScroll: true }), ms(DUR) + 30);
+}
+function closeEdit() { const el = rows.get(editing); editing = draft = null; renderList(); $('[data-act="copy"]', el)?.focus({ preventScroll: true }); }
+function saveEdit() {
+  draft.tried = true;
+  const r = syncEdit(), l = byId(editing), box = rows.get(editing);
+  if (!r.ok) return $(`.editf [data-k="${r.issue ? "name" : !r.url ? "url" : "hours"}"]`, box).focus();
+  const next = { name: draft.name.toLowerCase(), url: r.url, exp: expiry(draft, l.exp) };
+  closeEdit(); change(l, next);
+}
+function change(l, next) {
+  const before = { name: l.name, url: l.url, exp: l.exp };
+  links.filter(x => x.gone && x.name === next.name && x !== l).forEach(drop);
+  Object.assign(l, next, { err: "", redo: null }); renderList();
+  track(l, server()).catch(() => { for (const k in before) if (l[k] === next[k]) l[k] = before[k];
+    Object.assign(l, { err: T.failEdit, redo: () => owner(next.name, l.id) ? openEdit(l) : change(l, next) }); sync(); renderList(); });
+  sync();
+}
+function remove(l) {
+  l.gone = true; l.err = ""; if (fresh === l.id) fresh = null; trayId = null;
+  const turn = l.turn = (l.turn || 0) + 1;
+  l.timer = setTimeout(() => { const had = rows.get(l.id)?.contains(document.activeElement); drop(l); renderList(); if (had) $("#list")?.focus({ preventScroll: true }); }, 5000);
+  sync(); renderList();
+  $('[data-act="undo"]', rows.get(l.id))?.focus({ preventScroll: true });
+  server().catch(() => { if (l.gone && l.turn === turn) { clearTimeout(l.timer); l.gone = false; l.err = T.failDel; l.redo = () => remove(l); sync(); renderList(); } });
+}
+function undo(l) {
+  clearTimeout(l.timer); l.gone = false; l.turn++; sync(); renderList();
+  $('[data-act="copy"]', rows.get(l.id))?.focus({ preventScroll: true });
+}
+
+/* ---------- Copy ---------- */
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); return true; } catch { /* embedded pages may block it */ }
+  const back = document.activeElement, t = document.createElement("textarea");
+  t.value = text; t.style.cssText = "position:fixed;top:0;opacity:0;font-size:16px"; t.readOnly = true; document.body.append(t); t.select(); t.setSelectionRange(0, text.length);
+  let ok = false; try { ok = document.execCommand("copy"); } catch { ok = false; }
+  t.remove(); back?.focus({ preventScroll: true }); return ok;
+}
+async function copy(l) {
+  const el = rows.get(l.id), ok = await copyText("https://" + DOMAIN + l.name);
+  if (!ok) { l.err = T.noCopy(DOMAIN + esc(l.name)); l.redo = null; return paint(el, l); }
+  const bs = $$('.ic[data-act="copy"], .freshbar', el);
+  bs.forEach(b => b.classList.add("did")); clearTimeout(el._c);
+  el._c = setTimeout(() => {
+    if (fresh === l.id) { const had = $(".freshbar", el) === document.activeElement; fresh = null; paint(el, l); if (had) $('.ic[data-act="copy"]', el).focus({ preventScroll: true }); }
+    setTimeout(() => bs.forEach(b => b.classList.remove("did")), ms(DUR));
+  }, 1500);
+}
+
+/* ---------- Events ---------- */
+app.addEventListener("submit", e => { e.preventDefault(); submit(); });
+app.addEventListener("click", async e => {
+  const ex = e.target.closest("[data-e]");
+  if (ex) return pickExp(ex);
+  const b = e.target.closest("[data-act]"); if (!b) return;
+  const act = b.dataset.act, row = b.closest(".row"), l = row && byId(row.dataset.id);
+  e.preventDefault();
+  if (act === "create") return submit();
+  if (act === "paste") {
+    const i = $('.creator [data-k="url"]'); i.focus();
+    try { const text = await navigator.clipboard.readText(); if (text.trim()) pasted(text); } catch { pasteHint(i); }
+  }
+  else if (act === "arm") arm();
+  else if (act === "disarm") { if (Date.now() - armedAt < 500) return; disarm(); sync(); $('.creator [data-k="name"]').focus(); }
+  else if (act === "again") { const p = failed; failed = null;
+    if (!p.replace && owner(p.name)) { disarm(); Object.assign(form, { url: p.url, name: p.name }); sync(); $('[data-act="arm"]').focus(); } else { sync(); put(p); } }
+  else if (!l) return;
+  else if (act === "copy") copy(l);
+  else if (act === "more") { trayId = trayId === l.id ? null : l.id; rows.forEach((el, id) => paint(el, byId(id))); }
+  else if (act === "edit") openEdit(l);
+  else if (act === "cancel") closeEdit();
+  else if (act === "save") saveEdit();
+  else if (act === "del") remove(l);
+  else if (act === "undo") undo(l);
+  else if (act === "redo") l.redo?.();
+});
+function pickExp(b) {
+  const inEdit = b.closest(".editf"), f = inEdit ? draft : form;
+  f.exp = b.dataset.e; if (f === form) form.before = form.armed && f.exp === "keep" ? form.before : null;
+  inEdit ? syncEdit() : sync();
+  const h = $('[data-k="hours"]', inEdit || $(".creator"));
+  if (f.exp === "custom") setTimeout(() => { h.focus({ preventScroll: true }); h.select(); }, ms(DUR) + 30); else b.focus({ preventScroll: true });
+}
+function pasted(text) {
+  form.url = text.trim(); form.touched.url = true; sync();
+  if (parseUrl(form.url)) $('.creator [data-k="name"]').focus();
+}
+let hintT;
+function pasteHint(i) {
+  const w = $(".creator .pastew"); if (!w) return;
+  $(".hint", w).textContent = matchMedia("(pointer: coarse)").matches ? T.hintTouch : T.hintKey(MOD);
+  w.classList.add("hinted"); i.placeholder = T.urlPhShort;
+  clearTimeout(hintT); hintT = setTimeout(() => { w.classList.remove("hinted"); i.placeholder = T.urlPh; }, 6000);
+}
+let qt;
+app.addEventListener("input", e => {
+  const k = e.target.dataset.k; if (!k) return;
+  if (k === "q") { clearTimeout(qt); const v = e.target.value; qt = setTimeout(() => { query = v; renderList(); }, 150); return; }
+  if (k === "name") { const at = e.target.selectionStart, v = e.target.value.replace(/\s/g, "-").toLowerCase(); if (v !== e.target.value) { e.target.value = v; e.target.setSelectionRange(at, at); } }
+  const f = e.target.closest(".editf") ? draft : form;
+  f[k] = k === "hours" ? e.target.value.replace(",", ".") : e.target.value;
+  if (f === form) { if (k === "url" && !parseUrl(form.url)) form.touched.url = false; if (k === "name") { form.touched.name = false; disarm(); } sync(); } else syncEdit();
+});
+app.addEventListener("focusout", e => { if (e.target.dataset.k === "url" && e.target.closest(".creator") && form.url.trim()) { form.touched.url = true; sync(); } });
+app.addEventListener("keydown", e => {
+  const ex = e.target.closest?.("[data-e]");
+  if (ex && /^Arrow/.test(e.key)) { e.preventDefault(); const all = $$("[data-e]", ex.parentElement), i = all.indexOf(ex); pickExp(all[(i + (/Right|Down/.test(e.key) ? 1 : -1) + all.length) % all.length]); return; }
+  if (e.target.closest(".editf")) { if (e.key === "Enter" && e.target.matches("input")) { e.preventDefault(); saveEdit(); } if (e.key === "Escape") closeEdit(); return; }
+  if (e.key === "Enter" && e.target.matches('.creator [data-k="url"]') && !form.name && parseUrl(form.url)) { e.preventDefault(); $('.creator [data-k="name"]').focus(); }
+});
+document.addEventListener("paste", e => {
+  const i = e.target.closest?.("input"), text = e.clipboardData?.getData("text") || "";
+  if (!$(".creator") || app.inert || (i && !i.matches('.creator [data-k="url"]')) || !parseUrl(text)) return;
+  e.preventDefault(); pasted(text);
+});
+document.addEventListener("pointermove", e => { const g = $(".glow"); if (g && e.pointerType === "mouse") { g.style.setProperty("--mx", e.pageX + "px"); g.style.setProperty("--my", e.pageY + "px"); } }, { passive: true });
+addEventListener("resize", () => { sync(); if (editing) syncEdit(); });
+document.fonts?.ready.then(() => sync());
+setInterval(() => {
+  const gone = links.filter(l => l.exp !== null && l.exp <= Date.now() && !l.gone && l.id !== editing);
+  if (gone.length) { gone.forEach(drop); renderList(); sync(); }
+  rows.forEach((el, id) => paint(el, byId(id)));
+}, 15000);
+
+/* ---------- Ctrl+K menu ---------- */
+const menu = $("#menu"), items = new Map();
+let menuQ = "", found = [], at = 0, back = null, menuT;
+const isOpen = () => menu.classList.contains("open");
+const coarse = () => matchMedia("(pointer: coarse)").matches;
+const ACTS = [["copy", T.copy, "Enter"], ["edit", T.edit, "Shift+Enter"], ["del", T.del, `${MOD}+D`]];
+/* A plain search finds links and New link. The whole word copy, edit or delete lists that action
+   for each link, above the links. Part of a word does not, so "del" + Enter never deletes. */
+function findItems() {
+  const q = menuQ.trim().toLowerCase(), live = links.filter(l => !l.gone).sort((a, b) => b.made - a.made);
+  const hit = (l, s) => l.name.includes(s) || l.url.toLowerCase().includes(s);
+  const [word, ...rest] = q.split(/\s+/), act = ACTS.find(([, label]) => label.toLowerCase() === word);
+  const out = [];
+  if (!q || T.newLink.toLowerCase().includes(q)) out.push({ key: "new", act: "new" });
+  const acts = act ? live.filter(l => hit(l, rest.join(" "))).map(l => ({ key: act[0] + l.id, act: act[0], label: act[1], l })) : [];
+  const plain = live.filter(l => !q || hit(l, q)).map(l => ({ key: "link" + l.id, act: "copy", l }));
+  return [...out, ...acts, ...plain];
+}
+function drawMenu(reset) {
+  const list = $(".found", menu), animate = isOpen() && ms(1), was = list.offsetHeight, before = new Map();
+  if (animate) for (const [k, el] of items) before.set(k, el.offsetTop);
+  found = findItems(); if (reset) at = 0; at = Math.min(at, Math.max(0, found.length - 1));
+  const keep = new Set(found.map(i => i.key));
+  for (const [k, el] of [...items]) if (!keep.has(k)) { el.remove(); items.delete(k); }
+  $(".none", list)?.remove();
+  found.forEach(i => {
+    let el = items.get(i.key);
+    if (!el) {
+      el = document.createElement("div"); el.className = "it pxb"; el.id = "it-" + i.key; el.dataset.key = i.key; el.setAttribute("role", "option");
+      const [host, path] = i.l ? splitUrl(i.l.url) : [];
+      el.innerHTML = i.l ? `${icon(i.label ? i.act : kindOf(i.l.url))}<div><div class="nm">${i.label ? i.label + " " : ""}${esc(i.l.name)}</div><div class="dest"><span class="host">${esc(host)}</span><span class="path">${esc(path)}</span></div></div><span class="left">${timeLeft(i.l.exp)}</span>`
+        : `${icon("plus")}<div class="nm">${T.newLink}</div><kbd>${MOD}+Enter</kbd>`;
+      items.set(i.key, el);
+      if (animate) el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 160 });
+    }
+    list.append(el);
+  });
+  if (!found.length) { const n = document.createElement("div"); n.className = "none"; n.textContent = T.nothing(menuQ.trim()); list.append(n); }
+  if (animate) {
+    for (const [k, el] of items) if (before.has(k) && before.get(k) !== el.offsetTop) el.animate([{ transform: `translateY(${before.get(k) - el.offsetTop}px)` }, { transform: "none" }], { duration: 160, easing: EASE });
+    const now = list.offsetHeight; if (now !== was) list.animate([{ height: was + "px" }, { height: now + "px" }], { duration: DUR, easing: EASE });
+  }
+  if (reset) list.scrollTop = 0;
+  pick(at, false);
+}
+function pick(n, scroll = true) {
+  at = n;
+  found.forEach((i, k) => items.get(i.key).setAttribute("aria-selected", k === at));
+  const i = found[at], el = i && items.get(i.key), input = $("input", menu);
+  el ? input.setAttribute("aria-activedescendant", el.id) : input.removeAttribute("aria-activedescendant");
+  if (scroll) { const list = $(".found", menu), top = el.offsetTop - 12, end = el.offsetTop + el.offsetHeight + 8; if (top < list.scrollTop) list.scrollTop = at ? top : 0; else if (end > list.scrollTop + list.clientHeight) list.scrollTop = end - list.clientHeight; }
+  fold($(".footf", menu), !!i?.l && (!i.label || i.act === "copy"));
+}
+function openMenu() {
+  if (isOpen() || !$(".creator")) return;
+  clearTimeout(menuT); back = document.activeElement; menuQ = "";
+  if (!menu.firstChild) menu.innerHTML = `<div class="box pxb" role="dialog" aria-modal="true" aria-label="${T.menu}">
+    <div class="ask">${icon("search")}<input role="combobox" aria-expanded="true" aria-controls="found" aria-label="${T.menuPh}" placeholder="${T.menuPh}" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="go"><button type="button" class="txt" data-m="close">${coarse() ? T.close : T.esc}</button></div>
+    <div class="found" id="found" role="listbox" aria-label="${T.links}"></div>
+    <div class="fold footf" inert><div><div class="foot">${ACTS.map(([a, label, key]) => `<button type="button" class="txt" data-m="${a}"><span class="do"><span>${label}</span>${a === "copy" ? `<span>${T.copied}</span>` : "<span></span>"}</span><kbd>${key}</kbd></button>`).join("")}</div></div></div>${noteBox("menu")}</div>`;
+  note($('[data-note="menu"]', menu), "");
+  const input = $("input", menu); input.value = ""; items.forEach(el => el.remove()); items.clear(); seen();
+  menu.inert = false; drawMenu(true); menu.classList.add("open"); app.inert = true; input.focus({ preventScroll: true });
+}
+function closeMenu(then) {
+  if (!isOpen()) return;
+  menu.classList.remove("open"); menu.inert = true; app.inert = false;
+  if (then) then(); else back?.focus?.({ preventScroll: true });
+}
+const show = l => { if (query) { query = ""; $('[data-k="q"]').value = ""; renderList(); } return rows.get(l.id); };
+const bring = el => { const r = el.getBoundingClientRect(); if (r.top < 16 || r.bottom > innerHeight - 80) el.scrollIntoView({ block: "center", behavior: ms(1) ? "smooth" : "auto" }); };
+async function runItem(act, l) {
+  if (act === "new") return closeMenu(() => { const i = $('.creator [data-k="url"]'); scrollTo({ top: 0, behavior: ms(1) ? "smooth" : "auto" }); i.focus({ preventScroll: true }); i.select(); });
+  if (!l) return;
+  if (act === "edit") return closeMenu(() => { show(l); openEdit(l); setTimeout(() => bring(rows.get(l.id)), ms(DUR) + 40); });
+  if (act === "del") return closeMenu(() => { show(l); remove(l); bring(rows.get(l.id)); });
+  const b = $('[data-m="copy"]', menu);
+  if (!await copyText("https://" + DOMAIN + l.name)) return note($('[data-note="menu"]', menu), msg(T.noCopy(DOMAIN + esc(l.name))));
+  b.classList.add("did"); clearTimeout(menuT);
+  menuT = setTimeout(() => { closeMenu(); setTimeout(() => b.classList.remove("did"), ms(DUR)); }, 700);
+}
+menu.addEventListener("input", e => { menuQ = e.target.value; drawMenu(true); });
+menu.addEventListener("pointermove", e => { const el = e.target.closest(".it"); if (el && e.pointerType === "mouse") { const n = found.findIndex(i => i.key === el.dataset.key); if (n !== at) pick(n, false); } });
+menu.addEventListener("click", e => {
+  if (e.target === menu) return closeMenu();
+  const b = e.target.closest("[data-m]"), el = e.target.closest(".it");
+  if (b) return b.dataset.m === "close" ? closeMenu() : runItem(b.dataset.m, found[at]?.l);
+  if (!el) return;
+  const n = found.findIndex(i => i.key === el.dataset.key), i = found[n]; pick(n, false);
+  /* With a finger, a link is only chosen: its three actions are right below the list */
+  if (coarse() && i.l && !i.label) return;
+  runItem(i.act, i.l);
+});
+document.addEventListener("keydown", e => {
+  const mod = e.metaKey || e.ctrlKey, k = e.key.toLowerCase();
+  if (mod && k === "k") { if ($(".creator")) { e.preventDefault(); isOpen() ? closeMenu() : openMenu(); } return; }
+  if (!isOpen() || e.isComposing) return;
+  const i = found[at], onButton = e.target.closest?.("button");
+  if (k === "escape") { e.preventDefault(); closeMenu(); }
+  else if (k === "arrowdown" || k === "arrowup") { e.preventDefault(); if (found.length) pick((at + (k === "arrowdown" ? 1 : -1) + found.length) % found.length); }
+  else if (mod && k === "enter") { e.preventDefault(); runItem("new"); }
+  else if (mod && k === "d") { e.preventDefault(); runItem("del", i?.l); }
+  else if (k === "enter" && !onButton) { e.preventDefault(); if (i) e.shiftKey && i.l ? runItem("edit", i.l) : runItem(i.act, i.l); }
+  else if (k === "tab") { const all = $$("input, button", menu).filter(x => !x.closest("[inert]")), n = all.indexOf(document.activeElement); e.preventDefault(); all[(n + (e.shiftKey ? -1 : 1) + all.length) % all.length].focus(); }
+});
+/* Keeps the actions above the phone keyboard */
+function seen() { menu.style.setProperty("--seen", (visualViewport?.height || innerHeight) + "px"); }
+visualViewport?.addEventListener("resize", seen);
+
+/* ---------- First load: boxes with the size of the real rows ---------- */
+const bar = w => `<span class="sk" style="width:${w}px"></span>`;
+function firstLoad(kind = demo.list) {
+  links.forEach(l => clearTimeout(l.timer)); links = []; loading = true; fresh = editing = draft = failed = trayId = null; query = "";
+  sync(); renderList(true);
+  const list = $("#list"); list.setAttribute("aria-busy", "true"); $$(".skel, .none", list).forEach(x => x.remove());
+  list.insertAdjacentHTML("beforeend", [[70, 260, 62], [130, 220, 0], [104, 250, 56], [96, 240, 74]].map(([a, b, c]) => `<li class="row skel" aria-hidden="true"><div class="r"><span class="kind"><span class="sk"></span></span><div class="body"><div class="nm">${bar(a)}</div><div class="dest">${bar(b)}</div></div><span class="left">${c ? bar(c) : ""}</span></div></li>`).join(""));
+  clearTimeout(firstLoad.t);
+  firstLoad.t = setTimeout(() => {
+    if (!loading) return; loading = false; $$(".skel").forEach(x => x.remove()); list.removeAttribute("aria-busy");
+    links = [...links, ...seed(kind).filter(s => !owner(s.name))]; sync(); renderList(true);
+    if (ms(1)) list.animate([{ opacity: 0 }, { opacity: 1 }], { duration: DUR });
+  }, 2600);
+}
+
+/* ---------- Pages ---------- */
+function mount() {
+  const missing = location.hash === "#missing", root = document.createElement("div");
+  closeMenu(); clearTimeout(firstLoad.t); if (loading) { loading = false; links = seed(demo.list); }
+  rows.clear(); editing = draft = null; trayId = null;
+  root.className = "opt pixel"; root.innerHTML = missing ? MISSING() : PAGE();
+  app.replaceChildren(root); document.title = missing ? T.missing : T.title; scrollTo(0, 0);
+  if (missing) return;
+  $('[data-k="q"]').value = query; sync(); renderList(true);
+  if (location.hash === "#loading") firstLoad();
+  if (location.hash === "#menu") openMenu();
+}
+$("#favicon").href = "data:image/svg+xml," + encodeURIComponent(FAVICON);
+addEventListener("hashchange", () => { mount(); drawDock(); });
+
+/* ---------- Demo control (not part of the design) ---------- */
+const dock = $("#dock");
+dock.innerHTML = `<div class="fold demo" inert><div><div class="in">
+    <div class="line">${[["empty", "Empty"], ["few", "Few"], ["40", "40 links"]].map(([v, t]) => `<button type="button" data-list="${v}">${t}</button>`).join("")}</div>
+    <div class="line"><button type="button" data-flag="slow">Slow connection</button><button type="button" data-flag="fail">Failed save</button></div>
+    <div class="line"><button type="button" data-go="loading">First load</button><button type="button" data-go="menu">Ctrl+K</button><button type="button" data-go="missing">Missing link</button></div></div></div></div>
+  <button type="button" data-d="min" aria-expanded="false">Demo</button>`;
+function drawDock() {
+  $$("[data-list]", dock).forEach(b => b.setAttribute("aria-pressed", b.dataset.list === demo.list));
+  $$("[data-flag]", dock).forEach(b => b.setAttribute("aria-pressed", demo[b.dataset.flag]));
+  $('[data-go="missing"]', dock).setAttribute("aria-pressed", location.hash === "#missing");
+}
+dock.addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return; const d = b.dataset;
+  if (d.d) { const open = dock.classList.toggle("open"); fold($(".demo", dock), open); b.setAttribute("aria-expanded", open); }
+  if (d.flag) demo[d.flag] = !demo[d.flag];
+  if (d.go === "missing") location.hash = location.hash === "#missing" ? "" : "missing";
+  else if (d.go || d.list) {
+    if (location.hash === "#missing") { history.replaceState(null, "", "#"); mount(); }
+    if (d.list) { demo.list = d.list; loading = false; clearTimeout(firstLoad.t); $$(".skel").forEach(x => x.remove()); links.forEach(l => clearTimeout(l.timer)); links = seed(d.list); query = ""; fresh = editing = draft = failed = trayId = null; $('[data-k="q"]').value = ""; sync(); renderList(); }
+    if (d.go === "loading") firstLoad();
+    if (d.go === "menu") openMenu();
+  }
+  drawDock();
+});
+drawDock(); mount();
+</script>
+</body>
+</html>
