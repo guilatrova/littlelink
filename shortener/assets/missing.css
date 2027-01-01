@@ -1,0 +1,12 @@
+/* ---------- Missing or expired link ---------- */
+.lost { position: relative; min-height: 100vh; min-height: 100dvh; display: grid; place-content: center; justify-items: center; gap: 32px; padding: 32px 24px 12vh; text-align: center; }
+.lost svg { width: 160px; height: 75px; shape-rendering: crispEdges; overflow: visible; }
+.lost .c1 { fill: #56654b; transform: translate(-5px, 0); animation: part-a 600ms var(--ease) both; }
+.lost .c2 { fill: #7c8a6f; transform: translate(13px, 5px); animation: part-b 600ms var(--ease) both; }
+@keyframes part-a { from { transform: translate(0, 0); } }
+@keyframes part-b { from { transform: translate(8px, 5px); } }
+.lost h1 { margin: 0; max-width: 12em; font: 500 clamp(2.25rem, 9vw, 3.75rem)/1.1 var(--pixel); letter-spacing: -.02em; color: var(--accent); text-wrap: balance; }
+
+@media (prefers-reduced-motion: reduce) {
+  .lost path { animation: none !important; }
+}

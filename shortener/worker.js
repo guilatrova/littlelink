@@ -1,69 +1,79 @@
-import form from "./create.html";
-import { page } from "./page.js";
+import { createRemoteJWKSet } from "jose";
+import { isOwner } from "./access.js";
+import { api } from "./api.js";
+import { NAME_PATTERN } from "./assets/create/rules.js";
+import { kvLinks } from "./kv-links.js";
+import { createPage, missingPage } from "./page.js";
 
-const headers = { "X-Robots-Tag": "noindex, nofollow", "Cache-Control": "no-store" };
-const slugPattern = /^[a-z0-9_-]{1,512}$/i;
-const json = (body, status) => Response.json(body, { status, headers });
-const error = (message, status = 400) => json({ error: message }, status);
+const APEX = "guilatrova.com";
+const WWW = "www.guilatrova.com";
+const SITE = "https://guilatrova.dev";
+const PRIVATE = { "X-Robots-Tag": "noindex, nofollow", "Cache-Control": "no-store" };
+const SCRIPT = /^\/l\/create\/[a-z-]+\.js$/;
 
-async function save(request, links) {
-  if (!request.headers.get("Cf-Access-Jwt-Assertion")) return error("Sign in to create a link.", 403);
-  let data;
-  try {
-    data = await request.json();
-  } catch {
-    return error("Invalid link data.");
+const redirect = location => new Response(null, { status: 302, headers: { Location: location } });
+const isUnderL = pathname => pathname === "/l" || pathname.startsWith("/l/");
+const isRead = request => request.method === "GET" || request.method === "HEAD";
+
+/** Public: a short link redirects, everything else is the missing page. */
+async function open(request, env, pathname) {
+  const name = pathname.slice("/l/".length).toLowerCase();
+  if (isRead(request) && pathname.startsWith("/l/") && NAME_PATTERN.test(name)) {
+    const link = await kvLinks(env.LINKS).get(name);
+    if (link) return redirect(link.url);
   }
-  const { url, slug, hours } = data ?? {};
-  if (typeof url !== "string" || !/^https?:\/\//i.test(url) || !URL.canParse(url)) {
-    return error("Enter a valid http:// or https:// URL.");
-  }
-  if (typeof slug !== "string" || !slugPattern.test(slug)) {
-    return error("Use 1–512 letters, numbers, hyphens or underscores for the slug.");
-  }
-  const key = slug.toLowerCase();
-  if (key === "create" || key === "api") return error("That slug is reserved.");
-  const createdAt = Date.now();
-  let expiresAt = null;
-  let options;
-  if (hours != null && hours !== "") {
-    if ((typeof hours !== "string" && typeof hours !== "number") || !(Number(hours) > 0)) {
-      return error("Enter positive hours or leave the field empty.");
-    }
-    const duration = Math.ceil(Number(hours) * 3600000);
-    expiresAt = createdAt + duration;
-    if (!Number.isSafeInteger(expiresAt)) return error("Expiration is too far in the future.");
-    options = { expirationTtl: Math.max(60, Math.ceil(duration / 1000)) };
-  }
-  const existing = await links.get(key, "json");
-  const updated = existing !== null && (existing.expiresAt === null || existing.expiresAt > createdAt);
-  await links.put(key, JSON.stringify({ url: new URL(url).href, createdAt, expiresAt }), options);
-  return json({ shortUrl: "https://guilatrova.dev/l/" + key, updated }, updated ? 200 : 201);
+  return missingPage(env.ASSETS, request);
 }
 
+async function script(request, env, pathname) {
+  const file = await env.ASSETS.fetch(new URL(pathname.slice("/l".length), request.url));
+  return file.ok ? file : missingPage(env.ASSETS, request);
+}
+
+async function route(request, env, keys) {
+  const { hostname, pathname, search } = new URL(request.url);
+  if (hostname === WWW) return redirect((isUnderL(pathname) ? "https://" + APEX : SITE) + pathname + search);
+  // Any other host (workers.dev) only opens public links: never the page or API.
+  if (hostname !== APEX) return open(request, env, pathname);
+  if (!isUnderL(pathname)) return redirect(SITE + pathname + search);
+  if (pathname === "/l" || pathname === "/l/") return redirect("/l/create");
+
+  const page = isRead(request) && (pathname === "/l/create" || pathname.startsWith("/l/create/"));
+  const call = pathname === "/l/api/links" || pathname.startsWith("/l/api/links/");
+  if (!page && !call) return open(request, env, pathname);
+
+  const owner = await isOwner(request, {
+    issuer: env.ACCESS_ISSUER, audience: env.ACCESS_AUD, owner: env.OWNER_EMAIL, keys
+  });
+  if (!owner) {
+    return call ? Response.json({ error: "signed_out" }, { status: 401 }) : new Response("Sign in is required.", { status: 401 });
+  }
+  if (call) return api(request, kvLinks(env.LINKS));
+  if (pathname === "/l/create") return createPage(env.ASSETS, request);
+  return SCRIPT.test(pathname) ? script(request, env, pathname) : missingPage(env.ASSETS, request);
+}
+
+export async function handle(request, env, keys) {
+  let response;
+  try {
+    response = await route(request, env, keys);
+  } catch (cause) {
+    console.error("Short link request failed", cause);
+    response = Response.json({ error: "unavailable" }, { status: 503 });
+  }
+  const { pathname } = new URL(request.url);
+  if (request.method !== "HEAD" && !isUnderL(pathname)) return response;
+  const answer = new Response(request.method === "HEAD" ? null : response.body, response);
+  if (isUnderL(pathname)) for (const [header, value] of Object.entries(PRIVATE)) answer.headers.set(header, value);
+  return answer;
+}
+
+// Kept between requests so Access keys are cached and rotation still works.
+let accessKeys;
+
 export default {
-  async fetch(request, env) {
-    const { pathname } = new URL(request.url);
-    const read = request.method === "GET" || request.method === "HEAD";
-    function html(title, content, status = 200) {
-      return new Response(request.method === "HEAD" ? null : page(title, content), {
-        status, headers: { ...headers, "Content-Type": "text/html; charset=utf-8" }
-      });
-    }
-    try {
-      if (pathname === "/l/api/links" && request.method === "POST") return await save(request, env.LINKS);
-      if (read && pathname === "/l/create") return html("Create a short link", form);
-      const key = pathname.slice(3);
-      if (read && pathname.startsWith("/l/") && slugPattern.test(key) && key !== "api") {
-        const link = await env.LINKS.get(key, "json");
-        if (link && (link.expiresAt === null || link.expiresAt > Date.now())) {
-          return new Response(null, { status: 302, headers: { ...headers, Location: link.url } });
-        }
-      }
-      return html("Link not found or expired", "<h1>Link not found or expired</h1>", 404);
-    } catch (cause) {
-      console.error("Short link request failed", cause);
-      return error("The service is unavailable. Try again.", 503);
-    }
+  fetch(request, env) {
+    accessKeys ??= createRemoteJWKSet(new URL("/cdn-cgi/access/certs", env.ACCESS_ISSUER));
+    return handle(request, env, accessKeys);
   }
 };
