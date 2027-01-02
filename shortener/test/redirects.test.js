@@ -41,9 +41,10 @@ test("/l leads to the page; the apex and www lead to guilatrova.dev; www/l/... k
   assert.equal(await leads("www.guilatrova.com", "/l/abc?x=1"), "https://guilatrova.com/l/abc?x=1");
 });
 
-test("workers.dev still opens public links", async () => {
+test("another host gets the missing page, also for a live link", async () => {
   const env = environment();
   env.LINKS.data.set("talk", stored("https://example.com/talk", null));
   const answer = await anonymous(env, "/l/talk", { host: "littlelink-shortener.example.workers.dev" });
-  assert.equal(answer.headers.get("Location"), "https://example.com/talk");
+  assert.equal(answer.status, 404);
+  assert.equal(answer.headers.get("Location"), null);
 });

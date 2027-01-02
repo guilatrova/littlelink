@@ -18,7 +18,7 @@ const isRead = request => request.method === "GET" || request.method === "HEAD";
 /** Public: a short link redirects, everything else is the missing page. */
 async function open(request, env, pathname) {
   const name = pathname.slice("/l/".length).toLowerCase();
-  if (isRead(request) && pathname.startsWith("/l/") && NAME_PATTERN.test(name)) {
+  if (isRead(request) && NAME_PATTERN.test(name)) {
     const link = await kvLinks(env.LINKS).get(name);
     if (link) return redirect(link.url);
   }
@@ -33,8 +33,8 @@ async function script(request, env, pathname) {
 async function route(request, env, keys) {
   const { hostname, pathname, search } = new URL(request.url);
   if (hostname === WWW) return redirect((isUnderL(pathname) ? "https://" + APEX : SITE) + pathname + search);
-  // Any other host (workers.dev) only opens public links: never the page or API.
-  if (hostname !== APEX) return open(request, env, pathname);
+  // Short links live on the apex only.
+  if (hostname !== APEX) return missingPage(env.ASSETS, request);
   if (!isUnderL(pathname)) return redirect(SITE + pathname + search);
   if (pathname === "/l" || pathname === "/l/") return redirect("/l/create");
 

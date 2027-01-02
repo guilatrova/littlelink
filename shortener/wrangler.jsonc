@@ -2,9 +2,7 @@
   "name": "littlelink-shortener",
   "main": "worker.js",
   "compatibility_date": "2026-12-01",
-  // Written out on purpose: with `routes` present Wrangler would turn it off,
-  // and guilatrova.dev/l/... still goes through workers.dev.
-  "workers_dev": true,
+  "workers_dev": false,
   "preview_urls": false,
   // Cloudflare Access application "Short links (guilatrova.com)" must cover
   // guilatrova.com/l/create and guilatrova.com/l/api before these are deployed.
