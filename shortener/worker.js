@@ -18,7 +18,7 @@ const isRead = request => request.method === "GET" || request.method === "HEAD";
 /** Public: a short link redirects, everything else is the missing page. */
 async function open(request, env, pathname) {
   const name = pathname.slice("/l/".length).toLowerCase();
-  if (isRead(request) && pathname.startsWith("/l/") && NAME_PATTERN.test(name)) {
+  if (isRead(request) && NAME_PATTERN.test(name)) {
     const link = await kvLinks(env.LINKS).get(name);
     if (link) return redirect(link.url);
   }
