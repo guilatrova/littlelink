@@ -1,6 +1,6 @@
 // The create form.
 import { NAME_PATTERN, isReserved, parseUrl } from "./rules.js";
-import { $, DUR, MOD, RA, RB, T, DOMAIN, coarse, esc, expHTML, expiryArrows, expiryOf, focusExpiry, hoursOk, icon, kindOf, lnk, ms, msg, nameField, note, noteBox, splitUrl, syncExp, timeLeft, urlField } from "./ui.js";
+import { $, DUR, MOD, RA, RB, T, DOMAIN, coarse, esc, expHTML, expiryArrows, expiryOf, focusExpiry, hoursOk, icon, kindOf, lnk, ms, msg, nameField, note, noteBox, splitUrl, syncExp, tidyName, timeLeft, urlField } from "./ui.js";
 
 export const FORM = () => `<form class="creator" novalidate>
     <label class="src pxb"><span class="kind"></span>${urlField()}<span class="pastew"><button type="button" class="txt" data-act="paste">${T.paste}</button><span class="hint" role="status"></span></span></label>${noteBox("url")}
@@ -94,13 +94,24 @@ export function createForm({ root, links, list }) {
     sync();
   }
 
+  // After a refusal: show the name and why. A scroll to the new row may still be
+  // running, so this one always starts and replaces it.
+  function reveal() {
+    setTimeout(() => $(".big-name", root).scrollIntoView({ block: "center", behavior: ms(1) ? "smooth" : "auto" }), ms(DUR) + 40);
+  }
+
+  function refused(typed) {
+    putBack(typed);
+    reveal();
+  }
+
   function send(op) {
     const { link, done } = links.create(op, op);
     list.showNew(link);
     sync();
     done.then(result => {
       // Refused because the name is taken: give the values back, unless something new was typed.
-      if (result.outcome === "refused" && !values.url && !values.name) putBack(op.form);
+      if (result.outcome === "refused" && !values.url && !values.name) refused(op.form);
       else if (result.outcome === "refused" || result.outcome === "failed") failed = op;
       sync();
     });
@@ -137,8 +148,8 @@ export function createForm({ root, links, list }) {
     const op = failed; failed = null;
     if (op.type === "edit") { sync(); return list.retryEdit(op); }
     if (!op.replace && links.owner(op.name)) {
-      putBack(op.form);
-      return $('[data-act="arm"]', root)?.focus();
+      refused(op.form);
+      return $('[data-act="arm"]', root)?.focus({ preventScroll: true });
     }
     // The form still holds these values after a sign-in: this is that create.
     if (values.url === op.form.url && values.name === op.form.name) values = blank();
@@ -181,7 +192,7 @@ export function createForm({ root, links, list }) {
   });
   root.addEventListener("input", e => {
     const k = e.target.dataset.k; if (!k) return;
-    if (k === "name") { const at = e.target.selectionStart, v = e.target.value.replace(/\s/g, "-").toLowerCase(); if (v !== e.target.value) { e.target.value = v; e.target.setSelectionRange(at, at); } }
+    if (k === "name") tidyName(e.target);
     values[k] = k === "hours" ? e.target.value.replace(",", ".") : e.target.value;
     if (k === "url" && !parseUrl(values.url)) values.touched.url = false;
     if (k === "name") { values.touched.name = false; disarm(); }

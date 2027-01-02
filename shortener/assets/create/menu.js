@@ -1,4 +1,5 @@
 // The Ctrl+K menu: find a link, then copy, edit or delete it, or start a new one.
+import { matches } from "./rules.js";
 import { $, $$, DOMAIN, DUR, EASE, MOD, T, coarse, copyText, esc, fold, icon, kindOf, ms, msg, note, noteBox, splitUrl, timeLeft } from "./ui.js";
 
 const ACTS = [["copy", T.copy, "Enter"], ["edit", T.edit, "Shift+Enter"], ["del", T.del, `${MOD}+D`]];
@@ -14,12 +15,11 @@ export function createMenu({ root, page, links, list }) {
   function findItems() {
     const q = typed.trim().toLowerCase();
     const live = links.all().filter(l => !l.gone && !l.lost).sort((a, b) => b.createdAt - a.createdAt);
-    const hit = (l, s) => l.name.includes(s) || l.url.toLowerCase().includes(s);
     const [word, ...rest] = q.split(/\s+/), act = ACTS.find(([, label]) => label.toLowerCase() === word);
     const out = [];
     if (!q || T.newLink.toLowerCase().includes(q)) out.push({ key: "new", act: "new" });
-    const acts = act ? live.filter(l => hit(l, rest.join(" "))).map(l => ({ key: act[0] + l.id, act: act[0], label: act[1], l })) : [];
-    const plain = live.filter(l => !q || hit(l, q)).map(l => ({ key: "link" + l.id, act: "copy", l }));
+    const acts = act ? live.filter(l => matches(l, rest.join(" "))).map(l => ({ key: act[0] + l.id, act: act[0], label: act[1], l })) : [];
+    const plain = live.filter(l => matches(l, q)).map(l => ({ key: "link" + l.id, act: "copy", l }));
     return [...out, ...acts, ...plain];
   }
 

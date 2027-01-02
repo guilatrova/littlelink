@@ -1,7 +1,8 @@
 // The list of links: rows, search, edit in place, delete with Undo and copy.
-import { parseUrl } from "./rules.js";
+import { expiresAtOf, linkFields, matches, parseUrl } from "./rules.js";
 import { nameIssue } from "./form.js";
-import { $, $$, DOMAIN, DUR, EASE, T, copyText, esc, expHTML, expiresAtOf, expiryArrows, expiryOf, focusExpiry, fold, hoursOk, icon, kindOf, lnk, ms, msg, nameField, note, noteBox, splitUrl, syncExp, timeLeft, urlField } from "./ui.js";
+import { tryAgain } from "./links.js";
+import { $, $$, DOMAIN, DUR, EASE, T, copyText, esc, expHTML, expiryArrows, expiryOf, focusExpiry, fold, hoursOk, icon, kindOf, lnk, ms, msg, nameField, note, noteBox, splitUrl, syncExp, tidyName, timeLeft, urlField } from "./ui.js";
 
 const LONG = 8;
 const UNDO_MS = 5000;
@@ -17,7 +18,6 @@ const ROW = () => `<div class="r"><span class="kind" data-f="icon"></span><div c
 const bar = w => `<span class="sk" style="width:${w}px"></span>`;
 const SKELETON = () => [[70, 260, 62], [130, 220, 0], [104, 250, 56], [96, 240, 74]].map(([a, b, c]) => `<li class="row skel" aria-hidden="true"><div class="r"><span class="kind"><span class="sk"></span></span><div class="body"><div class="nm">${bar(a)}</div><div class="dest">${bar(b)}</div></div><span class="left">${c ? bar(c) : ""}</span></div></li>`).join("");
 
-const snapshot = ({ name, url, createdAt, expiresAt }) => ({ name, url, createdAt, expiresAt });
 const setText = (el, v) => { if (el && el.textContent !== v) el.textContent = v; };
 
 export function createList({ root, links, form }) {
@@ -66,7 +66,7 @@ export function createList({ root, links, form }) {
 
   function visible() {
     const q = query.trim().toLowerCase();
-    return links.all().filter(l => !q || l.name.includes(q) || l.url.toLowerCase().includes(q)).sort((a, b) => b.createdAt - a.createdAt);
+    return links.all().filter(l => matches(l, q)).sort((a, b) => b.createdAt - a.createdAt);
   }
 
   function render(quiet) {
@@ -149,7 +149,7 @@ export function createList({ root, links, form }) {
     draft = typed ? { ...typed } : { name: l.name, url: l.url, exp: l.expiresAt === null ? "never" : "keep", hours: "36" };
     tray = null; l.error = null;
     render();
-    setTimeout(() => $('.editf [data-k="url"]', rows.get(l.id))?.focus({ preventScroll: true }), ms(DUR) + 30);
+    setTimeout(() => rows.get(l.id)?.querySelector('.editf [data-k="url"]')?.focus({ preventScroll: true }), ms(DUR) + 30);
   }
   function closeEdit() {
     const el = rows.get(editing());
@@ -172,13 +172,22 @@ export function createList({ root, links, form }) {
 
   function change(l, next, expiry, typed) {
     stopUndo(next.name);
-    const op = { type: "edit", name: next.name, link: snapshot(l), next, expiry, draft: typed };
+    const op = { type: "edit", name: next.name, link: linkFields(l), next, expiry, draft: typed };
     links.edit(l, next, expiry, op).then(result => {
       if (result.outcome !== "refused" && result.outcome !== "failed") return;
-      l.error = { kind: "edit", retry: () => links.owner(next.name, l) ? openEdit(l, typed) : change(l, next, expiry, typed) };
+      l.error = { kind: "edit", retry: tryAgain(result, {
+        resend: () => links.owner(next.name, l) ? openEdit(l, typed) : change(l, next, expiry, typed),
+        reopen: () => reopen(l, result.reason === "name_in_use" ? typed : undefined)
+      }) };
       form().sync();
       render();
     });
+  }
+
+  /** Opens the edit on the link that has this name now. */
+  function reopen(l, typed) {
+    const current = links.byId(l.id) ?? links.all().find(x => x.name === l.name && !x.gone && !x.lost);
+    if (current) openEdit(current, typed);
   }
 
   /* ---------- Delete and Undo ---------- */
@@ -193,21 +202,21 @@ export function createList({ root, links, form }) {
   function remove(l) {
     if (fresh === l.id) fresh = null;
     tray = null;
-    const done = links.remove(l, { type: "delete", name: l.name, link: snapshot(l) });
+    const done = links.remove(l, { type: "delete", name: l.name, link: linkFields(l) });
     const turn = l.turn;
     countDown(l);
     $('[data-act="undo"]', rows.get(l.id))?.focus({ preventScroll: true });
     done.then(result => {
       if ((result.outcome !== "refused" && result.outcome !== "failed") || l.turn !== turn) return;
       clearTimeout(l.timer);
-      l.error = { kind: "delete", retry: () => remove(l) };
+      l.error = { kind: "delete", retry: tryAgain(result, { resend: () => remove(l), reopen: () => reopen(l) }) };
       render();
     });
   }
   function undo(l) {
     clearTimeout(l.timer);
-    links.undo(l, { type: "undo", name: l.name, link: snapshot(l) });
-    $('[data-act="copy"]', rows.get(l.id))?.focus({ preventScroll: true });
+    links.undo(l, { type: "undo", name: l.name, link: linkFields(l) });
+    rows.get(l.id)?.querySelector('[data-act="copy"]')?.focus({ preventScroll: true });
   }
 
   /* ---------- Copy ---------- */
@@ -237,8 +246,10 @@ export function createList({ root, links, form }) {
     if (editing() === l.id) links.state.editing = draft = null;
     render();
     setTimeout(() => {
-      const b = $(".freshbar", rows.get(l.id));
-      if (!b || fresh !== l.id) return;
+      // A refused create has no row any more (and `$` would then search the whole page).
+      const row = rows.get(l.id);
+      if (!row || fresh !== l.id) return;
+      const b = $(".freshbar", row);
       b.focus({ preventScroll: true });
       const r = b.getBoundingClientRect();
       if (r.bottom > innerHeight - 70 || r.top < 0) b.scrollIntoView({ block: "center", behavior: ms(1) ? "smooth" : "auto" });
@@ -270,7 +281,11 @@ export function createList({ root, links, form }) {
     else if (act === "del") remove(l);
     else if (act === "undo") undo(l);
     else if (act === "redo") {
-      if (l.lost) return undo(l);
+      if (l.lost) {
+        if (!l.refused) return undo(l);
+        links.forget(l);
+        return reopen(l);
+      }
       const { retry } = l.error;
       l.error = null; render(); retry();
     }
@@ -278,7 +293,7 @@ export function createList({ root, links, form }) {
   root.addEventListener("input", e => {
     const k = e.target.dataset.k; if (!k) return;
     if (k === "q") { clearTimeout(searchTimer); const v = e.target.value; searchTimer = setTimeout(() => { query = v; render(); }, 150); return; }
-    if (k === "name") { const at = e.target.selectionStart, v = e.target.value.replace(/\s/g, "-").toLowerCase(); if (v !== e.target.value) { e.target.value = v; e.target.setSelectionRange(at, at); } }
+    if (k === "name") tidyName(e.target);
     draft[k] = k === "hours" ? e.target.value.replace(",", ".") : e.target.value;
     syncEdit();
   });
@@ -298,7 +313,7 @@ export function createList({ root, links, form }) {
     /** Makes the link's row visible, whatever the search says. */
     show(l) { if (query) { clearSearch(); render(); } return rows.get(l.id); },
     resync() { if (editing()) syncEdit(); },
-    openedEdit: () => editing() ? { link: snapshot(links.byId(editing())), draft: { ...draft } } : null,
+    openedEdit: () => editing() ? { link: linkFields(links.byId(editing())), draft: { ...draft } } : null,
     retryEdit(op) {
       const l = linkFor(op.link);
       if (editing() === l.id) closeEdit();
@@ -306,12 +321,17 @@ export function createList({ root, links, form }) {
       else change(l, op.next, op.expiry, op.draft);
     },
     /** Brings back what the ended session left in the list. */
-    restore({ edit, deleted = [], op }) {
-      for (const saved of deleted) {
-        if (op && saved.name === op.link?.name) continue;
+    restore({ edit, deleted, unsent, op }) {
+      const other = saved => saved.name !== op?.link?.name;
+      for (const saved of deleted.filter(other)) {
         const l = linkFor(saved);
-        l.gone = true;
+        Object.assign(l, { gone: true, deleted: true });
         countDown(l);
+      }
+      // Never sent, so still public.
+      for (const saved of unsent.filter(other)) {
+        const l = linkFor(saved);
+        l.error = { kind: "delete", retry: () => remove(l) };
       }
       if (edit) openEdit(linkFor(edit.link), edit.draft);
       if (op?.type === "edit") openEdit(linkFor(op.link), op.draft);

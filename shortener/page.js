@@ -12,7 +12,7 @@ async function asset(assets, request, path) {
   return file.text();
 }
 
-async function page(assets, request, { title, styles, body, script = "", status = 200 }) {
+async function page(assets, request, { title, styles, body, script = "", status = 200, headers }) {
   const [markup, ...css] = await Promise.all([body, "/base.css", ...styles].map(path => asset(assets, request, path)));
   return new Response(`<!doctype html>
 <html lang="en">
@@ -28,11 +28,13 @@ ${FONTS}
 <body>
 ${markup}${script && `<script type="module" src="${script}"></script>\n`}</body>
 </html>
-`, { status, headers: { "Content-Type": "text/html; charset=utf-8" } });
+`, { status, headers: { "Content-Type": "text/html; charset=utf-8", ...headers } });
 }
 
 export const createPage = (assets, request) => page(assets, request, {
-  title: "Short links", styles: ["/create.css"], body: "/create.html", script: "/l/create/app.js"
+  title: "Short links", styles: ["/create.css"], body: "/create.html", script: "/l/create/app.js",
+  // Another site must not frame the owner's page.
+  headers: { "Content-Security-Policy": "frame-ancestors 'none'" }
 });
 
 export const missingPage = (assets, request) => page(assets, request, {

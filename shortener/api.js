@@ -1,4 +1,4 @@
-import { HOUR, NAME_PATTERN, isReserved, parseUrl, validHours } from "./assets/create/rules.js";
+import { NAME_PATTERN, expiresAtOf, isReserved, parseUrl, validHours } from "./assets/create/rules.js";
 
 const text = value => typeof value === "string" ? value : "";
 
@@ -19,9 +19,7 @@ const CHECKS = {
 const violations = input => Object.keys(CHECKS).filter(code => !CHECKS[code](input));
 
 function linkFrom(input, createdAt) {
-  const expiresAt = "expiresAt" in input ? input.expiresAt
-    : input.hours === null ? null : Date.now() + Math.ceil(input.hours * HOUR);
-  return { name: input.name.toLowerCase(), url: parseUrl(input.url), createdAt, expiresAt };
+  return { name: input.name.toLowerCase(), url: parseUrl(input.url), createdAt, expiresAt: expiresAtOf(input) };
 }
 
 const badRequest = () => Response.json({ error: "bad_request" }, { status: 400 });

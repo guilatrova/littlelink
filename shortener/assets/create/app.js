@@ -16,7 +16,7 @@ const links = createLinks({
   call: createApi((path, init) => fetch(path, init)),
   storage: localStorage,
   session: sessionStorage,
-  typed: () => ({ form: form.values(), edit: list.openedEdit(), deleted: links.all().filter(l => l.gone) }),
+  typed: () => ({ form: form.values(), edit: list.openedEdit() }),
   signIn: () => location.assign("/l/create"),
   changed: () => { list.render(); form.sync(); menu.refresh(); }
 });

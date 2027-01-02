@@ -8,6 +8,16 @@ export const isActive = (link, now = Date.now()) => link.expiresAt === null || l
 export const isReserved = name => RESERVED.includes(name.toLowerCase());
 export const validHours = hours => Number(hours) > 0 && Number(hours) < 1e6;
 
+/** When a link with this expiry (`{hours}` or `{expiresAt}`, as the API takes it) ends. */
+export const expiresAtOf = (expiry, now = Date.now()) => "expiresAt" in expiry ? expiry.expiresAt
+  : expiry.hours === null ? null : now + Math.ceil(expiry.hours * HOUR);
+
+/** The fields of a link, without what only the page knows about it. */
+export const linkFields = ({ name, url, createdAt, expiresAt }) => ({ name, url, createdAt, expiresAt });
+
+/** Whether a search finds the link, by name or destination. `query` is lower case. */
+export const matches = (link, query) => link.name.includes(query) || link.url.toLowerCase().includes(query);
+
 /** The destination as an http(s) address, or null. A missing scheme means https. */
 export function parseUrl(text) {
   let s = text.trim();

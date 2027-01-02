@@ -1,5 +1,5 @@
 // Texts, icons and the small pieces of motion and markup the page is built from.
-import { DOMAIN, HOUR, validHours } from "./rules.js";
+import { DOMAIN, validHours } from "./rules.js";
 
 export { DOMAIN };
 
@@ -16,7 +16,6 @@ export const T = {
   willSet: n => `<b>${n}</b> will go to the new link.`,
   failNew: n => `Could not save <b>${n}</b>.`, failEdit: "Could not save. Changed back.", failDel: "Could not delete. It is still here.",
   noCopy: a => `Could not copy. Select it: <b>${a}</b>`, deleted: "deleted", empty: "Your links will show up here.", nothing: q => `Nothing matches “${q}”.`,
-  missing: "Link not found or expired",
   menu: "Menu", menuPh: "Find a link or an action", newLink: "New link", close: "Close", esc: "Esc",
   min: n => `${n} min left`, h: n => `${n} h left`, d: n => `${n} days left`
 };
@@ -55,6 +54,11 @@ export const noteBox = k => `<div class="fold nb" data-note="${k}" role="status"
 export const field = (k, label, ph, extra = "") => `<input data-k="${k}" aria-label="${label}" placeholder="${ph}" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" size="1" ${extra}>`;
 export const urlField = () => field("url", T.url, T.urlPh, 'inputmode="url" enterkeyhint="next"');
 export const nameField = () => field("name", T.name, T.namePh, 'maxlength="512" enterkeyhint="done"');
+/** Typed spaces become dashes and capitals small letters; the cursor stays. */
+export function tidyName(input) {
+  const at = input.selectionStart, value = input.value.replace(/\s/g, "-").toLowerCase();
+  if (value !== input.value) { input.value = value; input.setSelectionRange(at, at); }
+}
 
 /* ---------- Icons ---------- */
 const bits = (rows, cls = "px") => {
@@ -119,8 +123,6 @@ export const hoursOk = f => f.exp !== "custom" || validHours(f.hours);
 /** The chosen expiry as the API takes it. `current` is the expiry "keep" stands for. */
 export const expiryOf = (f, current) => f.exp === "keep" ? { expiresAt: current }
   : { hours: f.exp === "never" ? null : Number(f.exp === "custom" ? f.hours : f.exp) };
-export const expiresAtOf = expiry => "expiresAt" in expiry ? expiry.expiresAt
-  : expiry.hours === null ? null : Date.now() + expiry.hours * HOUR;
 
 export function expHTML(keepLabel) {
   const all = keepLabel ? ["keep", ...EXP] : EXP;

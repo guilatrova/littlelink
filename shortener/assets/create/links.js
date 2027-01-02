@@ -1,7 +1,7 @@
 // The list the page shows: optimistic changes with rollback, the saved copy and
 // the merge with the server. No DOM, so Node can test it.
 import { isSignedOut } from "./api.js";
-import { isActive } from "./rules.js";
+import { expiresAtOf, isActive, linkFields } from "./rules.js";
 
 const CACHE = "short-links";
 const RESUME = "short-links-resume";
@@ -9,16 +9,23 @@ const RESUME = "short-links-resume";
 const OWN_CHANGE_MS = 120_000;
 const SLOW_MS = 1000;
 
-const stored = ({ name, url, createdAt, expiresAt }) => ({ name, url, createdAt, expiresAt });
+/**
+ * What "Try again" does after an edit or delete that was not saved. A refusal
+ * is never sent again: the owner looks at what is there and chooses.
+ */
+export const tryAgain = (result, { resend, reopen }) => result.outcome === "refused" ? reopen : resend;
 
 /**
  * `typed()` returns what the owner has on screen and not saved; it is kept when
  * the session ends, before `signIn()` leaves the page.
- * Link flags: `gone` (deleted, Undo shown), `lost` (Undo failed), `saving`,
- * `creating`, `failed` (create refused: later changes on it are dropped).
+ * Link flags: `gone` (deleted, Undo shown), `deleted` (the server confirmed it),
+ * `lost` (Undo failed), `saving`, `creating`, `failed` (create refused: later
+ * changes on it are dropped).
  */
 export function createLinks({ call, storage, session, typed, signIn, changed, now = Date.now }) {
   let list = [], mine = {}, ids = 0, ended = false;
+  // Changes not answered yet, in the order they will be sent.
+  const waiting = [];
   // True after coming back from the sign-in, until a request succeeds.
   let returning = false, signedOut = false;
 
@@ -44,23 +51,25 @@ export function createLinks({ call, storage, session, typed, signIn, changed, no
   // The saved copy only speeds up the next visit: failing to write it is not an error of a change.
   function save() {
     if (ended || signedOut) return;
-    const saved = Object.fromEntries(Object.entries(mine).filter(([, change]) => !change.unsaved));
+    const saved = Object.fromEntries(Object.entries(mine).filter(([, change]) => !change.unsaved)
+      .map(([name, { link, createdAt, at }]) => [name, { link, createdAt, at }]));
     try {
-      storage.setItem(CACHE, JSON.stringify({ links: list.filter(l => !l.gone && !l.lost && !l.creating).map(stored), mine: saved }));
+      storage.setItem(CACHE, JSON.stringify({ links: list.filter(l => !l.gone && !l.lost && !l.creating).map(linkFields), mine: saved }));
     } catch (error) {
       console.warn("The list could not be saved on this device", error);
     }
   }
 
   function update() {
+    // The one place an open edit ends because its link was deleted or left the list.
+    if (state.editing !== null && !list.some(l => l.id === state.editing && !l.gone && !l.lost)) state.editing = null;
     save();
     changed();
   }
 
   /** Remembers an own change of `name` so an older server list cannot undo it. */
   function claim(name, link, createdAt, unsaved = false) {
-    const before = mine[name];
-    const change = { link: link && { url: link.url, expiresAt: link.expiresAt }, createdAt, at: now(), unsaved };
+    const change = { link: link && { url: link.url, expiresAt: link.expiresAt }, createdAt, at: now(), unsaved, before: mine[name] };
     mine[name] = change;
     return {
       confirm(server) {
@@ -70,7 +79,10 @@ export function createLinks({ call, storage, session, typed, signIn, changed, no
         if (server) Object.assign(change, { createdAt: server.createdAt, link: change.link && { url: server.url, expiresAt: server.expiresAt } });
       },
       release() {
+        change.released = true;
         if (mine[name] !== change) return;
+        let before = change.before;
+        while (before?.released) before = before.before;
         if (before) mine[name] = before;
         else delete mine[name];
       }
@@ -101,17 +113,27 @@ export function createLinks({ call, storage, session, typed, signIn, changed, no
     list = [...next, ...[...wanted.values()].map(add)];
   }
 
+  // A waiting change that still means something: an Undone delete, or the Undo of
+  // a delete never sent, leaves the link as the server has it.
+  const pending = ({ link, op }) => !link.failed && (op.type !== "delete" || link.gone) && (op.type !== "undo" || link.deleted);
+
   /** Runs when a request says the session is over. False: treat it as any failure. */
-  function sessionEnded(op) {
+  function sessionEnded(failed) {
     if (returning) {
       signedOut = true;
       storage.removeItem(CACHE);
       return false;
     }
     if (!ended) {
+      const entry = JSON.stringify({
+        ...typed(),
+        op: (failed ?? waiting.find(pending))?.op ?? null,
+        deleted: list.filter(l => l.gone && l.deleted).map(linkFields),
+        unsent: waiting.filter(e => e !== failed && e.op.type === "delete" && pending(e) && !e.link.creating).map(e => e.op.link)
+      });
       ended = true;
       storage.removeItem(CACHE);
-      session.setItem(RESUME, JSON.stringify({ ...typed(), op }));
+      session.setItem(RESUME, entry);
       signIn();
     }
     return true;
@@ -123,30 +145,35 @@ export function createLinks({ call, storage, session, typed, signIn, changed, no
   }
 
   /**
-   * Sends one change. `build` is read when its turn comes. Resolves to
-   * "saved", "refused" (with the server's link), "failed", "ended" or
-   * "dropped" (the link's create never happened).
+   * Queues one change. `build` is read when its turn comes and `apply` gets the
+   * outcome before the next turn: "saved", "refused" (with the server's link and
+   * reason), "failed" or "dropped" (the link's create never happened).
+   * Resolves to that result, or to "ended" without applying anything.
    */
-  async function send(link, op, build) {
+  function send(link, op, build, apply) {
+    const entry = { link, op };
+    waiting.push(entry);
     let slow;
-    try {
-      const data = await call(() => {
-        if (ended || link.failed) return null;
-        slow = setTimeout(() => { link.saving = true; changed(); }, SLOW_MS);
-        return build();
-      });
-      if (ended) return { outcome: "ended" };
-      if (!data) return { outcome: "dropped" };
-      succeeded();
-      return { outcome: "saved", link: data.link };
-    } catch (error) {
-      if (isSignedOut(error) && sessionEnded(op)) return { outcome: "ended" };
-      console.warn("A change was not saved", error);
-      return error.status === 409 ? { outcome: "refused", link: error.data?.link } : { outcome: "failed" };
-    } finally {
+    return call(() => {
+      if (ended || link.failed) return null;
+      slow = setTimeout(() => { link.saving = true; changed(); }, SLOW_MS);
+      return build();
+    }, (data, error) => {
       clearTimeout(slow);
       link.saving = false;
-    }
+      if (ended || (error && isSignedOut(error) && sessionEnded(entry))) return { outcome: "ended" };
+      waiting.splice(waiting.indexOf(entry), 1);
+      let result;
+      if (error) {
+        console.warn("A change was not saved", error);
+        result = error.status === 409 ? { outcome: "refused", link: error.data?.link, reason: error.data?.error } : { outcome: "failed" };
+      } else if (data) {
+        succeeded();
+        result = { outcome: "saved", link: data.link };
+      } else result = { outcome: "dropped" };
+      apply(result);
+      return result;
+    });
   }
 
   const find = name => list.find(l => l.name === name && !l.gone && !l.lost);
@@ -157,7 +184,8 @@ export function createLinks({ call, storage, session, typed, signIn, changed, no
   /** Shows the server's link after it refused a change, then reloads. */
   function showTheirs(theirs) {
     if (theirs) {
-      delete mine[theirs.name];
+      // The reloaded list may not have this link yet.
+      claim(theirs.name, theirs, theirs.createdAt);
       const current = find(theirs.name);
       if (current) Object.assign(current, theirs);
       else list.push(add(theirs));
@@ -169,33 +197,33 @@ export function createLinks({ call, storage, session, typed, signIn, changed, no
   async function load() {
     state.loadFailed = false;
     changed();
-    try {
-      const data = await call(() => ended ? null : { path: "" });
-      if (!data || ended) return;
-      succeeded();
-      merge(data.links);
-      state.loaded = true;
-    } catch (error) {
-      if (isSignedOut(error) && sessionEnded(null)) return;
-      console.warn("The list could not be loaded", error);
-      state.loadFailed = true;
-    }
-    update();
+    await call(() => ended ? null : { path: "" }, (data, error) => {
+      if (ended) return;
+      if (error) {
+        if (isSignedOut(error) && sessionEnded(null)) return;
+        console.warn("The list could not be loaded", error);
+        state.loadFailed = true;
+      } else {
+        succeeded();
+        merge(data.links);
+        state.loaded = true;
+      }
+      update();
+    });
   }
 
   /** `expiry` is `{hours}` or `{expiresAt}`, as the API takes it. */
   function create({ name, url, expiry, replace }, op) {
-    const expiresAt = "expiresAt" in expiry ? expiry.expiresAt : expiry.hours === null ? null : now() + expiry.hours * 36e5;
+    const expiresAt = expiresAtOf(expiry, now());
     let link = replace ? find(name) : undefined;
     dropDeleted(name);
-    const before = link && stored(link);
+    const before = link && linkFields(link);
     const createdAt = Math.max(now(), (before?.createdAt ?? 0) + 1);
     if (link) Object.assign(link, { url, expiresAt, createdAt, error: null });
     else list.push(link = add({ name, url, expiresAt, createdAt, creating: true }));
     const change = claim(name, link, createdAt, true);
     update();
-    const done = send(link, op, () => ({ method: "POST", path: "", body: { name, url, ...expiry, replace } })).then(result => {
-      if (result.outcome === "ended" || result.outcome === "dropped") return result;
+    const done = send(link, op, () => ({ method: "POST", path: "", body: { name, url, ...expiry, replace } }), result => {
       if (result.outcome === "saved") {
         const server = result.link;
         link.createdAt = server.createdAt;
@@ -203,8 +231,10 @@ export function createLinks({ call, storage, session, typed, signIn, changed, no
         if (link.expiresAt === expiresAt) link.expiresAt = server.expiresAt;
         link.creating = false;
         change.confirm(server);
+        // A change queued behind this one claimed the name with the local time.
+        if (mine[name]?.createdAt === createdAt) mine[name].createdAt = server.createdAt;
         update();
-        return result;
+        return;
       }
       change.release();
       if (before) {
@@ -214,14 +244,13 @@ export function createLinks({ call, storage, session, typed, signIn, changed, no
         list = list.filter(l => l !== link);
       }
       showTheirs(result.link);
-      return result;
     });
     return { link, done };
   }
 
   /** Changes name, destination or expiry. `next` is `{name, url, expiresAt}`. */
   function edit(link, next, expiry, op) {
-    const before = stored(link);
+    const before = linkFields(link);
     dropDeleted(next.name, link);
     Object.assign(link, next, { error: null });
     const renamed = next.name !== before.name;
@@ -232,18 +261,17 @@ export function createLinks({ call, storage, session, typed, signIn, changed, no
       method: "PUT",
       path: `/${before.name}`,
       body: { name: next.name, url: next.url, ...expiry, createdAt: link.createdAt }
-    })).then(result => {
-      if (result.outcome === "ended" || result.outcome === "dropped") return result;
+    }), result => {
       if (result.outcome === "saved") {
         if (link.expiresAt === next.expiresAt) link.expiresAt = result.link.expiresAt;
         claims.forEach(change => change.confirm(result.link));
         update();
-        return result;
+        return;
       }
       claims.forEach(change => change.release());
+      if (result.outcome === "dropped") return;
       for (const field of ["name", "url", "expiresAt"]) if (link[field] === next[field]) link[field] = before[field];
       showTheirs(result.link);
-      return result;
     });
   }
 
@@ -253,26 +281,28 @@ export function createLinks({ call, storage, session, typed, signIn, changed, no
     const turn = link.turn = (link.turn ?? 0) + 1;
     const change = claim(link.name, null, link.createdAt);
     update();
-    return send(link, op, () => ({ method: "DELETE", path: `/${link.name}?createdAt=${link.createdAt}` })).then(result => {
-      if (result.outcome === "ended" || result.outcome === "dropped") return result;
+    return send(link, op, () => ({ method: "DELETE", path: `/${link.name}?createdAt=${link.createdAt}` }), result => {
       if (result.outcome === "saved") {
+        link.deleted = true;
         // The create may have answered since the claim: keep the server's identity.
         change.confirm({ createdAt: link.createdAt });
         update();
-        return result;
+        return;
       }
       // After an Undo there is nothing left to put back.
-      if (link.turn !== turn) return result;
+      if (result.outcome !== "dropped" && link.turn !== turn) return;
       change.release();
+      if (result.outcome === "dropped") return;
       link.gone = false;
+      // The Undo time may be over and the row gone: it comes back with its reason.
+      if (!list.includes(link) && !find(link.name)) list.push(link);
       showTheirs(result.link);
-      return result;
     });
   }
 
   /** Writes a deleted link again, with the same expiry. */
   function undo(link, op) {
-    Object.assign(link, { gone: false, lost: false });
+    Object.assign(link, { gone: false, lost: false, refused: false });
     link.turn = (link.turn ?? 0) + 1;
     if (!isActive(link, now())) {
       forget(link);
@@ -284,17 +314,18 @@ export function createLinks({ call, storage, session, typed, signIn, changed, no
       method: "PUT",
       path: `/${link.name}`,
       body: { name: link.name, url: link.url, expiresAt: link.expiresAt, createdAt: link.createdAt }
-    })).then(result => {
-      if (result.outcome === "ended" || result.outcome === "dropped") return result;
+    }), result => {
       if (result.outcome === "saved") {
+        link.deleted = false;
         change.confirm(result.link);
         update();
-        return result;
+        return;
       }
       change.release();
+      if (result.outcome === "dropped") return;
       link.lost = true;
+      link.refused = result.outcome === "refused";
       showTheirs(result.link);
-      return result;
     });
   }
 
@@ -331,7 +362,7 @@ export function createLinks({ call, storage, session, typed, signIn, changed, no
     restore(link) {
       const current = list.find(l => l.name === link.name && l.createdAt === link.createdAt);
       if (current) return current;
-      const added = add(stored(link));
+      const added = add(linkFields(link));
       list.push(added);
       return added;
     },

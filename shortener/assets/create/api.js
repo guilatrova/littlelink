@@ -10,8 +10,9 @@ export class ApiError extends Error {
 export const isSignedOut = error => error.status === 401;
 
 /**
- * Returns `call(build)`. `build` runs only when its turn comes, so it reads what
- * the server answered before; returning null skips the request.
+ * Returns `call(build, apply)`. `build` runs only when its turn comes; returning
+ * null skips the request. `apply(data, error)` runs inside the same turn, so the
+ * next `build` reads what this answer changed.
  */
 export function createApi(fetcher) {
   let tail = Promise.resolve();
@@ -30,10 +31,16 @@ export function createApi(fetcher) {
     return response.json();
   }
 
-  return function call(build) {
-    const run = tail.then(() => {
-      const request = build();
-      return request ? send(request) : null;
+  return function call(build, apply) {
+    const run = tail.then(async () => {
+      let data = null;
+      try {
+        const request = build();
+        if (request) data = await send(request);
+      } catch (error) {
+        return apply(null, error);
+      }
+      return apply(data);
     });
     tail = run.catch(() => {});
     return run;
