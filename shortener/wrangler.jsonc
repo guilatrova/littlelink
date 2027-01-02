@@ -2,9 +2,23 @@
   "name": "littlelink-shortener",
   "main": "worker.js",
   "compatibility_date": "2026-12-01",
+  // Written out on purpose: with `routes` present Wrangler would turn it off,
+  // and guilatrova.dev/l/... still goes through workers.dev.
   "workers_dev": true,
   "preview_urls": false,
-  "rules": [{ "type": "Text", "globs": ["**/*.css"], "fallthrough": true }],
+  // Cloudflare Access application "Short links (guilatrova.com)" must cover
+  // guilatrova.com/l/create and guilatrova.com/l/api before these are deployed.
+  "routes": [
+    { "pattern": "guilatrova.com", "custom_domain": true },
+    { "pattern": "www.guilatrova.com", "custom_domain": true }
+  ],
+  "assets": { "directory": "./assets", "binding": "ASSETS", "run_worker_first": true, "html_handling": "none" },
+  "vars": {
+    "ACCESS_ISSUER": "https://autumn-block-8ee2.cloudflareaccess.com",
+    // The AUD tag of that Access application.
+    "ACCESS_AUD": "b93170ff177920de2997868d87ac1af795dd99f0718a9e4a852c532d3e915e5d",
+    "OWNER_EMAIL": "guilhermelatrova@gmail.com"
+  },
   "kv_namespaces": [
     { "binding": "LINKS", "id": "effb6a31614749bcb9c4d468be8717d7" }
   ]
