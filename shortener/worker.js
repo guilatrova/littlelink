@@ -33,8 +33,8 @@ async function script(request, env, pathname) {
 async function route(request, env, keys) {
   const { hostname, pathname, search } = new URL(request.url);
   if (hostname === WWW) return redirect((isUnderL(pathname) ? "https://" + APEX : SITE) + pathname + search);
-  // Any other host (workers.dev) only opens public links: never the page or API.
-  if (hostname !== APEX) return open(request, env, pathname);
+  // Short links live on the apex only.
+  if (hostname !== APEX) return missingPage(env.ASSETS, request);
   if (!isUnderL(pathname)) return redirect(SITE + pathname + search);
   if (pathname === "/l" || pathname === "/l/") return redirect("/l/create");
 
